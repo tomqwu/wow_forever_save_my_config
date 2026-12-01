@@ -356,8 +356,19 @@ function NS.AddonCoverage()
     end
     table.sort(rows);table.sort(unregistered);return rows,unregistered
 end
+-- Share notes between addon names: one note each would exceed the profile's
+-- note limit for players with hundreds of addons.
+local function noteAddons(report, key, names)
+    table.sort(names)
+    local line
+    for _,name in ipairs(names) do
+        if line and #line+#name+2 > 300 then report[#report+1] = T(key,line); line = nil end
+        line = line and line..', '..name or name
+    end
+    if line then report[#report+1] = T(key,line) end
+end
 function P.addons.capture(_, report)
-    local data = {}
+    local data, unloaded = {}, {}
     for addon, variables in pairs(NS.Registry) do
         if NS.Loaded(addon) then
             local entries, skipped = {}, 0
@@ -371,10 +382,11 @@ function P.addons.capture(_, report)
             end
             if skipped > 0 then report[#report+1] = T('CACHE_SKIPPED',addon,skipped) end
             data[addon] = { variables = entries }
-        else report[#report+1] = T('ADDON_UNLOADED_SKIPPED',addon) end
+        else unloaded[#unloaded+1] = addon end
     end
     local _,unregistered=NS.AddonCoverage()
-    for _,name in ipairs(unregistered) do report[#report+1]=name..': '..L.COVERAGE_UNREGISTERED end
+    noteAddons(report, 'ADDONS_UNLOADED', unloaded)
+    noteAddons(report, 'ADDONS_UNREGISTERED', unregistered)
     return data
 end
 local function replace(target, source)

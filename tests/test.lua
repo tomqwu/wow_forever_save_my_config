@@ -162,6 +162,42 @@ test('save keeps supported sections when one client API is unavailable',function
     assert(not ok and tostring(err):find('Cannot capture Keybindings',1,true))
     GetNumBindings = getNumBindings
 end)
+test('hundreds of unregistered or unloaded addons stay within the profile note limit',function()
+    local count,info=C_AddOns.GetNumAddOns,C_AddOns.GetAddOnInfo
+    local function label(i) return string.format('UnregisteredAddonWithALongName%03d',i) end
+    reset()
+    C_AddOns.GetNumAddOns=function() return 450 end
+    C_AddOns.GetAddOnInfo=label
+    for i=1,450 do NS.Registry[string.format('UnloadedAddon%03d',i)]={['UnloadedDB'..i]='account'} end
+    local p=NS.Save('Many addons',{addons=true})
+    local notes=table.concat(p.warnings,'\n')
+    for i=1,450 do
+        assert(notes:find(label(i),1,true) and notes:find(string.format('UnloadedAddon%03d',i),1,true),'missing addon '..i)
+    end
+    assert(#p.warnings<=199)
+    NS.Export(NS.Import(NS.Export(p)))
+    NS.Restore(p,{addons=true}); assert(NS.LatestRecovery())
+    C_AddOns.GetNumAddOns,C_AddOns.GetAddOnInfo=count,info
+end)
+test('excess capture notes are bounded, say so, and keep section failures',function()
+    reset()
+    for i=1,250 do NS.Registry.Example['BadDB'..i]='account';_G['BadDB'..i]=function() end end
+    local original=GetActionInfo;GetActionInfo=nil
+    local p=NS.Save('Many failures',{addons=true,actions=true});GetActionInfo=original
+    assert(#p.warnings==199 and p.warnings[199]==NS.L.NOTES_OMITTED)
+    assert(p.warnings[1]:find('Skipped Action bars',1,true),p.warnings[1])
+    NS.Export(NS.Import(NS.Export(p)))
+    for i=1,250 do _G['BadDB'..i]=nil end
+end)
+test('importing a profile already at the note limit leaves it usable',function()
+    reset();local p=NS.Capture('Full notes',{cvars=true});p.warnings={}
+    for i=1,200 do p.warnings[i]='note '..i end
+    local imported=NS.Import(NS.Export(p))
+    assert(imported.warnings[1]==NS.L.IMPORT_NOTE and imported.warnings[2]=='note 1')
+    assert(#imported.warnings==200 and imported.warnings[200]==NS.L.NOTES_OMITTED)
+    NS.Export(imported);NS.Inspect(imported);NS.Restore(imported,{cvars=true})
+    p.warnings[201]='over';throws(function() NS.Validate(p) end)
+end)
 test('newest profile from the current character becomes the default',function()
     reset();local originalTime=time
     time=function() return 100 end;NS.Save('Older local',{cvars=true})

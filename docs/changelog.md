@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.2
+
+- **Fixed "Invalid profile notes." when saving addon data.** Every unregistered or unloaded addon added its own capture note, so players with many addons exceeded the 200-note limit and the whole save was rejected. The same failure could block the recovery snapshot before an addon restore. Each kind of skipped addon is now listed by name in shared notes.
+- If there are still too many notes, for example from many variables that cannot be saved, the last note says that some were left out. Notes about a section that could not be captured come first, so they are kept.
+- Importing a profile that already has 200 notes no longer makes it impossible to export, inspect or restore.
+- The "Invalid profile notes" error was reported by foopex on CurseForge.
+
 ## 0.8.1
 
 - **Addon registry scanner** (`Update-AddonRegistry.ps1` and `scripts/registry.py`) no longer stops on addon folders whose names start with a symbol, such as `!BugGrabber`. Folder names may use letters, digits and `_ - . ! +`; profiles that contain these addons now pass validation too.

@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.8.1'
+NS.Version = '0.8.2'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -14,6 +14,7 @@ local function macro(m)
     if not (type(m) == 'table' and str(m.name,64) and #m.name > 0 and str(m.body,1024) and type(m.character) == 'boolean') then error(L.V_MACRO, 0) end
     if not (str(m.icon,512) or integer(m.icon,1,2147483647)) then error(L.V_MACRO_ICON, 0) end
 end
+local MAX_NOTES = 200
 local function ensure(condition, key) if not condition then error(NS.L[key] or key, 0) end end
 local function bindingMap(map)
     ensure(type(map) == 'table' and count(map) <= 10000, 'V_BINDING_SET')
@@ -26,7 +27,7 @@ function NS.Validate(profile)
     ensure(integer(profile.created,0,9999999999), 'V_TIME')
     ensure(profile.recovery == nil or type(profile.recovery) == 'boolean', 'V_SOURCE')
     if profile.warnings ~= nil then
-        ensure(type(profile.warnings) == 'table' and count(profile.warnings) <= 200, 'V_NOTES')
+        ensure(type(profile.warnings) == 'table' and count(profile.warnings) <= MAX_NOTES, 'V_NOTES')
         for key,warning in pairs(profile.warnings) do
             ensure(integer(key,1,#profile.warnings) and safeText(warning,512), 'V_NOTE')
         end
@@ -112,6 +113,16 @@ local function cleanCaptureError(value)
     value = tostring(value):gsub('[%c|]', ' ')
     return value:sub(1, 380)
 end
+-- Keep generated notes within what NS.Validate accepts; say so when any are dropped.
+local function boundNotes(notes, limit)
+    if #notes > limit then
+        for i = #notes, limit, -1 do notes[i] = nil end
+        notes[limit] = L.NOTES_OMITTED
+    end
+    for i,note in ipairs(notes) do
+        if not safeText(note, 512) then notes[i] = cleanCaptureError(note) end
+    end
+end
 local function shortName(name)
     if #name <= 80 then return name end
     -- Cut on a UTF-8 boundary so the stored name stays readable.
@@ -130,10 +141,11 @@ function NS.Capture(name, sections, requireAll)
             local ok, result = pcall(P[key].capture, sections, profile.warnings)
             if ok then profile.data[key] = result
             elseif requireAll then error(T('ERR_CAPTURE',NS.Labels[key],tostring(result)), 0)
-            else profile.warnings[#profile.warnings+1] = T('CAPTURE_SKIPPED',NS.Labels[key],cleanCaptureError(result)) end
+            else table.insert(profile.warnings, 1, T('CAPTURE_SKIPPED',NS.Labels[key],cleanCaptureError(result))) end
         end
     end
     ensure(next(profile.data), 'ERR_NOTHING_CAPTURED')
+    boundNotes(profile.warnings, MAX_NOTES-1) -- Leave room for the note added on import.
     NS.Validate(profile)
     C.Pack(profile) -- Fail before changing the saved database if aggregate data exceeds limits.
     return profile
@@ -163,6 +175,7 @@ function NS.Import(text, name)
     p.recovery = nil
     if type(p.warnings) ~= 'table' then p.warnings = {} end
     if p.warnings[1]~=L.IMPORT_NOTE then table.insert(p.warnings,1,L.IMPORT_NOTE) end
+    boundNotes(p.warnings, MAX_NOTES)
     NS.db.profiles[name] = p
     return p,checksum
 end
