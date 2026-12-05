@@ -329,7 +329,7 @@ local function buildSections()
         local check = checkbox(box,NS.Labels[key],x,y,function(self) NS.db.ui.sections[key]=self:GetChecked() and true or false end)
         check:SetChecked(NS.db.ui.sections[key]~=false); checks[key] = check
     end
-    panel.caches = checkbox(box,L.INCLUDE_CACHES,422,-56,function(self)
+    panel.caches = checkbox(box,L.INCLUDE_CACHES,262,-3,function(self)
         NS.db.ui.addonCaches = self:GetChecked() and true or false
         status(NS.db.ui.addonCaches and L.CACHES_ON or L.CACHES_OFF)
     end)

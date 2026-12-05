@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- **HUD layouts (Edit Mode).** A new section saves your own Edit Mode layouts, both account and character ones, and which layout is active. Each layout is stored as the client's own export text.
+- **Restore merges.** A layout with the same name and scope is replaced, a missing one is added, and your other layouts are kept. If the client's limit of layouts for that scope is reached, the extra layout is skipped and the report says so. The recovery snapshot holds your previous layouts.
+- **Reload after restoring layouts.** The report asks you to reload before combat, so the game applies the layouts from a clean state.
+- **Review restore** lists layouts that differ or are missing, and whether a different layout is active.
+- The **Include addon caches** checkbox moved up beside the section heading to make room for the sixth section.
+- Tested with mocked client APIs only; saving and restoring layouts has not been checked in the live game. Profiles containing HUD layouts cannot be imported by older versions.
+
 ## 0.11.0
 
 - **Fixed macros on action bars.** The client reports a macro slot by the spell or item the macro currently resolves to, not by the macro itself. Such slots were left out of a save without any note, and a correct restore was reported as "Client did not place the requested action". The macro is now identified from the slot's name. If several macros share the name and cannot be told apart, the slot is listed in the capture notes instead of being dropped silently.

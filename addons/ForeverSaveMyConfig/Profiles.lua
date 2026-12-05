@@ -1,10 +1,10 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.11.0'
-NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions'}
+NS.Version = '0.12.0'
+NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
-    cvars=L.SECTION_CVARS,actions=L.SECTION_ACTIONS}
+    cvars=L.SECTION_CVARS,actions=L.SECTION_ACTIONS,editmode=L.SECTION_EDITMODE}
 local function str(v, max) return type(v) == 'string' and #v <= max end
 local function safeText(v, max) return str(v,max) and not v:find('[%c|]') end
 local function integer(v, low, high) return type(v) == 'number' and v == math.floor(v) and v >= low and v <= high end
@@ -64,6 +64,20 @@ function NS.Validate(profile)
             ensure(a.kind == 'empty' or a.kind == 'spell' or a.kind == 'item' or a.kind == 'macro', 'V_ACTION_TYPE')
             if a.kind == 'macro' then macro(a.macro)
             elseif a.kind ~= 'empty' then ensure(integer(a.id,1,2147483647), 'V_ACTION_ID') end
+        end
+    end
+    if d.editmode then
+        local e = d.editmode
+        local function scope(v) return v == 'account' or v == 'character' end
+        ensure(type(e) == 'table' and type(e.layouts) == 'table' and count(e.layouts) <= 32, 'V_EDITMODE')
+        for key, item in pairs(e.layouts) do
+            ensure(integer(key,1,#e.layouts) and type(item) == 'table' and safeText(item.name,64) and #item.name > 0
+                and scope(item.type) and safeText(item.layout,65536) and #item.layout > 0, 'V_EDITMODE')
+        end
+        if e.active ~= nil then
+            ensure(type(e.active) == 'table', 'V_EDITMODE')
+            if e.active.preset ~= nil then ensure(integer(e.active.preset,1,64) and e.active.name == nil, 'V_EDITMODE')
+            else ensure(safeText(e.active.name,64) and #e.active.name > 0 and scope(e.active.type), 'V_EDITMODE') end
         end
     end
     if d.addons then
@@ -249,6 +263,7 @@ function NS.Summary(p)
     end
     if d.cvars then rows[#rows+1]=T('SUMMARY_CVARS',count(d.cvars)) end
     if d.actions then rows[#rows+1]=T('SUMMARY_ACTIONS',count(d.actions)) end
+    if d.editmode then rows[#rows+1]=T('SUMMARY_EDITMODE',#d.editmode.layouts) end
     if type(p.warnings) == 'table' and #p.warnings > 0 then
         rows[#rows+1]='';rows[#rows+1]=L.CAPTURE_NOTES
         for _,warning in ipairs(p.warnings) do if type(warning) == 'string' then rows[#rows+1] = warning end end
@@ -335,6 +350,17 @@ function NS.Inspect(profile)
         add('');add(L.INSPECT_ACTIONS)
         for _,slot in ipairs(inspectKeys(data.actions)) do value(data.actions[slot],'  ',T('INSPECT_SLOT',slot)) end
     end
+    if data.editmode then
+        add('');add(L.INSPECT_EDITMODE)
+        local active=data.editmode.active
+        if active then
+            add(T('INSPECT_LAYOUT_ACTIVE',active.preset and T('INSPECT_LAYOUT_PRESET',active.preset) or inspectScalar(active.name)))
+        end
+        for _,item in ipairs(data.editmode.layouts) do
+            add(T('INSPECT_LAYOUT',inspectScalar(item.name),item.type=='account' and L.ACCOUNT or L.CHARACTER))
+            add('    '..item.layout)
+        end
+    end
     if profile.warnings and #profile.warnings>0 then
         add('');add(L.INSPECT_NOTES)
         for _,warning in ipairs(profile.warnings) do add('  '..warning) end
@@ -342,7 +368,7 @@ function NS.Inspect(profile)
     if truncated then rows[#rows+1]='\n'..L.INSPECT_TRUNCATED end
     return table.concat(rows,'\n')
 end
-local ORDER = {'macros','bindings','cvars','actions','addons'}
+local ORDER = {'macros','bindings','cvars','actions','editmode','addons'}
 -- Dry run: the same comparisons used after a restore, against the live game.
 function NS.Preview(profile, sections)
     NS.OutOfCombat(); NS.Validate(profile)

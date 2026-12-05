@@ -373,6 +373,112 @@ function P.cvars.verify(data,audit)
     end
 end
 
+-- Edit Mode HUD layouts -------------------------------------------------------
+-- C_EditMode.GetLayouts() lists the player's own layouts. Its activeLayout index also counts
+-- the presets, which come first, and SaveLayouts takes the presets followed by the player's
+-- layouts with account layouts before character ones (EditModeManager.lua: UpdateLayoutInfo,
+-- MakeNewLayout, SaveLayouts). Each layout is kept as the client's own export text.
+-- Blizzard's Edit Mode frames pick the new layouts up through an event that runs inside this
+-- addon's call, so the report asks for a reload before the HUD is used in combat.
+P.editmode = {}
+local function editAPI()
+    local e = C_EditMode
+    assert(e and e.GetLayouts and e.SaveLayouts and e.ConvertLayoutInfoToString and e.ConvertStringToLayoutInfo
+        and EditModePresetLayoutManager and EditModePresetLayoutManager.GetCopyOfPresetLayouts, L.ERR_EDITMODE_API)
+    return e, EditModePresetLayoutManager:GetCopyOfPresetLayouts()
+end
+local function layoutScope(layout) return layout.layoutType == 2 and 'character' or 'account' end
+local function scopeType(scope) return scope == 'character' and 2 or 1 end
+local function findLayout(list, name, scope)
+    for index, layout in ipairs(list) do
+        if layout.layoutName == name and layout.layoutType == scopeType(scope) then return index, layout end
+    end
+end
+local function activeLayout(info, presets)
+    if info.activeLayout <= #presets then return {preset = info.activeLayout} end
+    local layout = info.layouts[info.activeLayout-#presets]
+    return layout and {name = layout.layoutName, type = layoutScope(layout)} or nil
+end
+function P.editmode.capture()
+    local e, presets = editAPI()
+    local info = e.GetLayouts()
+    local data = {layouts = {}, active = activeLayout(info, presets)}
+    for _, layout in ipairs(info.layouts) do
+        if layout.layoutType == 1 or layout.layoutType == 2 then
+            local text = e.ConvertLayoutInfoToString(layout)
+            assert(type(text) == 'string' and #text > 0, T('ERR_EDITMODE_EXPORT',tostring(layout.layoutName)))
+            data.layouts[#data.layouts+1] = {name = layout.layoutName, type = layoutScope(layout), layout = text}
+        end
+    end
+    return data
+end
+function P.editmode.restore(data, report)
+    -- Merge by name and scope: same-named layouts are replaced, missing ones added, others kept.
+    local e, presets = editAPI()
+    local info = e.GetLayouts()
+    local own = {}
+    for index, layout in ipairs(info.layouts) do own[index] = layout end
+    local current = info.activeLayout > #presets and own[info.activeLayout-#presets] or nil
+    local limit = Constants and Constants.EditModeConsts and Constants.EditModeConsts.EditModeMaxLayoutsPerType or 5
+    for _, item in ipairs(data.layouts) do
+        local layout = e.ConvertStringToLayoutInfo(item.layout)
+        assert(type(layout) == 'table' and type(layout.systems) == 'table', T('ERR_EDITMODE_IMPORT',item.name))
+        layout.layoutName, layout.layoutType = item.name, scopeType(item.type)
+        local index = findLayout(own, item.name, item.type)
+        if index then
+            if own[index] == current then current = layout end
+            own[index] = layout
+        else
+            local used, after = 0, 0
+            for i, other in ipairs(own) do
+                if other.layoutType == layout.layoutType then used = used+1 end
+                if other.layoutType <= layout.layoutType then after = i end
+            end
+            if used >= limit then report[#report+1] = T('EDITMODE_FULL',item.name,limit)
+            else table.insert(own, after+1, layout) end
+        end
+    end
+    local active = info.activeLayout
+    for index, layout in ipairs(own) do if layout == current then active = #presets+index end end
+    if data.active then
+        if data.active.preset then
+            if data.active.preset <= #presets then active = data.active.preset end
+        else
+            local index = findLayout(own, data.active.name, data.active.type)
+            if index then active = #presets+index end
+        end
+    end
+    local all = presets
+    for _, layout in ipairs(own) do all[#all+1] = layout end
+    e.SaveLayouts({layouts = all, activeLayout = active})
+    if e.SetActiveLayout and e.GetLayouts().activeLayout ~= active then e.SetActiveLayout(active) end
+    report[#report+1] = L.EDITMODE_RELOAD
+end
+function P.editmode.verify(data, audit)
+    local e, presets = editAPI()
+    local info = e.GetLayouts()
+    -- Compare in the client's own normal form, in case it writes a layout differently than saved.
+    local function normal(text)
+        local ok, layout = pcall(e.ConvertStringToLayoutInfo, text)
+        if ok and type(layout) == 'table' then
+            local done, again = pcall(e.ConvertLayoutInfoToString, layout)
+            if done and type(again) == 'string' then return again end
+        end
+        return text
+    end
+    for _, item in ipairs(data.layouts) do
+        local _, layout = findLayout(info.layouts, item.name, item.type)
+        if not layout or e.ConvertLayoutInfoToString(layout) ~= normal(item.layout) then
+            issue(audit, T('VERIFY_LAYOUT',item.name))
+        end
+    end
+    local now = activeLayout(info, presets)
+    if data.active and not (now and now.preset == data.active.preset and now.name == data.active.name
+        and now.type == data.active.type) then
+        issue(audit, L.VERIFY_LAYOUT_ACTIVE)
+    end
+end
+
 -- Addon saved variables -----------------------------------------------------
 P.addons = {}
 function NS.AddonCoverage()

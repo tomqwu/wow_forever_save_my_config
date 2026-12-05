@@ -684,4 +684,64 @@ test('action bars: macro slots that report a spell, bars 6-8 and replaced spells
     C_Spell.PickupSpell=pickup; C_Spell.GetBaseSpell=nil; C_Spell.GetOverrideSpell=nil
     GetActionInfo=realInfo; C_ActionBar=nil; GetMacroSpell=nil
 end)
+test('HUD layouts: capture, merge restore, active layout, limits, preview and rollback data',function()
+    reset()
+    local function L(name,kind,x) return {layoutName=name,layoutType=kind,systems={{x=x}}} end
+    local state={layouts={L('Raid',1,10),L('Solo',2,20)},activeLayout=4}   -- 2 presets, so 4 = Solo
+    local saves=0
+    C_EditMode={
+        GetLayouts=function() local out={layouts={},activeLayout=state.activeLayout}
+            for i,l in ipairs(state.layouts) do out.layouts[i]=L(l.layoutName,l.layoutType,l.systems[1].x) end; return out end,
+        ConvertLayoutInfoToString=function(l) return 'X'..l.systems[1].x end,
+        ConvertStringToLayoutInfo=function(text) local x=tonumber(text:match('^ ?X(%d+)$')); return x and {systems={{x=x}}} or nil end,
+        SaveLayouts=function(info) saves=saves+1
+            assert(info.layouts[1].layoutType==0 and info.layouts[2].layoutType==0,'presets come first')
+            local seenCharacter=false; state.layouts={}
+            for i=3,#info.layouts do local l=info.layouts[i]
+                assert(l.layoutType==1 or l.layoutType==2); if l.layoutType==2 then seenCharacter=true end
+                assert(not (seenCharacter and l.layoutType==1),'account layouts precede character layouts')
+                state.layouts[#state.layouts+1]=L(l.layoutName,l.layoutType,l.systems[1].x) end
+            state.activeLayout=info.activeLayout end,
+        SetActiveLayout=function(index) state.activeLayout=index end}
+    EditModePresetLayoutManager={GetCopyOfPresetLayouts=function() return {L('Modern',0,1),L('Classic',0,2)} end}
+    Constants.EditModeConsts={EditModeMaxLayoutsPerType=2}
+    local p=NS.Capture('HUD',{editmode=true}); local d=p.data.editmode
+    assert(#d.layouts==2 and d.layouts[1].name=='Raid' and d.layouts[1].type=='account' and d.layouts[1].layout=='X10')
+    assert(d.layouts[2].type=='character' and d.active.name=='Solo' and d.active.type=='character')
+    assert(NS.Summary(p):find('HUD layouts: 2',1,true) and NS.Inspect(p):find('Active layout: "Solo"',1,true))
+    equal(NS.Import(NS.Export(p)).data.editmode,d)
+    assert(NS.PreviewText(p,{editmode=true})==NS.L.PREVIEW_SAME)
+    -- The player changes Raid, deletes Solo, adds Mine and Extra, and switches to a preset.
+    state={layouts={L('Raid',1,99),L('Mine',1,30),L('Extra',2,40)},activeLayout=1}
+    local preview=NS.PreviewText(p,{editmode=true})
+    assert(preview:find('differs or is missing: Raid',1,true) and preview:find('differs or is missing: Solo',1,true)
+        and preview:find('different HUD layout is active',1,true))
+    local report=NS.Restore(p,{editmode=true})
+    assert(saves==1 and #state.layouts==4 and report:find('Reload before combat',1,true),report)
+    assert(state.layouts[1].layoutName=='Raid' and state.layouts[1].systems[1].x==10,'same-named layout replaced')
+    assert(state.layouts[2].layoutName=='Mine' and state.layouts[3].layoutName=='Extra' and state.layouts[4].layoutName=='Solo')
+    assert(state.activeLayout==6 and report:find('Post-load validation passed',1,true),report)
+    local snap=NS.LatestRecovery().data.editmode
+    assert(#snap.layouts==3 and snap.layouts[1].layout=='X99' and snap.active.preset==1,'recovery holds the previous layouts')
+    -- A full scope skips the extra layout and says so; nothing else is lost.
+    p.data.editmode.layouts[3]={name='Third',type='account',layout='X50'}
+    report=NS.Restore(p,{editmode=true})
+    assert(#state.layouts==4 and report:find('Third was not added',1,true) and report:find('differs or is missing: Third',1,true),report)
+    p.data.editmode.layouts[3]=nil
+    -- Unreadable layout text fails the section before the profile's layouts are written.
+    local before=saves; p.data.editmode.layouts[1].layout='garbage'
+    report=NS.Restore(p,{editmode=true}); assert(report:find('could not read saved HUD layout Raid',1,true),report)
+    assert(saves==before+1 and report:find('rolled back',1,true) and #state.layouts==4 and state.layouts[1].systems[1].x==10,'only the rollback wrote')
+    p.data.editmode.layouts[1].layout='X10'
+    -- A preset as the active layout round-trips; normal form differences are not reported.
+    p.data.editmode.active={preset=2}; p.data.editmode.layouts[1].layout=' X10'
+    report=NS.Restore(p,{editmode=true}); assert(state.activeLayout==2 and report:find('Post-load validation passed',1,true),report)
+    for _,bad in ipairs({{layouts={{name='A|b',type='account',layout='X1'}}},{layouts={{name='A',type='guild',layout='X1'}}},
+        {layouts={},active={preset=1,name='A'}},{layouts={{name='A',type='account',layout=''}}}}) do
+        p.data.editmode=bad; throws(function() NS.Validate(p) end)
+    end
+    C_EditMode=nil; EditModePresetLayoutManager=nil; Constants.EditModeConsts=nil
+    local none=NS.Capture('No HUD',{editmode=true,cvars=true})
+    assert(not none.data.editmode and table.concat(none.warnings,'\n'):find('Edit Mode layouts are unavailable',1,true))
+end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')
