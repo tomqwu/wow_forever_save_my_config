@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.8.2'
+NS.Version = '0.9.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -156,10 +156,11 @@ function NS.CleanName(name)
     ensure(#name > 0 and #name <= 80 and not name:find('[%c|]'), 'ERR_NAME_RULES')
     return name
 end
-function NS.Save(name, sections)
+-- `overwrite` replaces a profile of the same name; the old one stays if the capture fails.
+function NS.Save(name, sections, overwrite)
     name = NS.CleanName(name)
-    ensure(not NS.db.profiles[name], 'ERR_NAME_EXISTS')
-    ensure(count(NS.db.profiles) < 20, 'ERR_PROFILE_LIMIT')
+    if NS.db.profiles[name] then ensure(overwrite, 'ERR_NAME_EXISTS')
+    else ensure(count(NS.db.profiles) < 20, 'ERR_PROFILE_LIMIT') end
     local profile = NS.Capture(name, sections)
     NS.db.profiles[name] = profile
     return profile
@@ -182,6 +183,34 @@ end
 function NS.Export(profile) NS.Validate(profile); return C.Export(profile) end
 function NS.CurrentCharacter()
     return (UnitName and UnitName('player') or '?')..' - '..(GetRealmName and GetRealmName() or '?')
+end
+-- Forever has one trait tree per class and its node groups are the talent trees shown as
+-- headers in Blizzard_PlayerSpells/Camelot/ClassTalents. The group with the most points in
+-- the active spec group names the spec; nil when no points are spent or the API is missing.
+function NS.TalentSpecName()
+    local ok, name = pcall(function()
+        local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())
+        local treeID = C_Traits.GetConfigInfo(configID).treeIDs[1]
+        local groups, ids, spent = C_Traits.GetGroupDisplayInfoByTreeID(treeID), {}, {}
+        for i,group in ipairs(groups) do ids[i] = group.groupID end
+        for _,info in ipairs(C_Traits.GetGroupCurrencyInfo(configID, ids)) do
+            spent[info.traitNodeGroupID] = info.currencyInfos[1] and info.currencyInfos[1].spent
+        end
+        local best, most = nil, 0
+        for _,group in ipairs(groups) do
+            local points = tonumber(spent[group.groupID]) or 0
+            if points > most then best, most = group.displayName, points end
+        end
+        return best
+    end)
+    if not ok or type(name) ~= 'string' then return nil end
+    name = name:gsub('[%c|]', ''):match('^%s*(.-)%s*$')
+    return #name > 0 and name or nil
+end
+-- "Character - Spec", or the character name alone when the spec is unknown.
+function NS.SuggestedName()
+    local character, spec = UnitName and UnitName('player') or '?', NS.TalentSpecName()
+    return shortName(spec and T('DEFAULT_NAME', character, spec) or character)
 end
 function NS.DefaultProfileName()
     if not NS.db or type(NS.db.profiles)~='table' then return nil end

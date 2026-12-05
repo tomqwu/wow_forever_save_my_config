@@ -161,7 +161,7 @@ local function sections()
     return result
 end
 local function status(value) panel.status:SetText(value); NS.Say(value) end
-local refresh
+local refresh, describe
 local function showDialog(title, content, actionLabel, action, hint)
     if not dialog then
         dialog = window('ForeverConfigDialog',840,566,panel,'dialog')
@@ -187,7 +187,7 @@ local function showDialog(title, content, actionLabel, action, hint)
     dialog.action:SetText(actionLabel or ''); dialog.action:SetShown(action ~= nil)
     dialog:Show()
 end
-local function describe(p)
+function describe(p)
     local when = date('%Y-%m-%d %H:%M',p.created)
     return T('ROW_SUBTITLE',p.source.character,when)
 end
@@ -347,11 +347,21 @@ end
 local function buildActions()
     text(panel,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
     panel.name = edit(panel,334,-502,438,30); panel.name:SetMaxLetters(80)
-    panel.name:SetText(T('DEFAULT_NAME',date('%m-%d %H%M')))
-    button(panel,L.SAVE_NEW,782,-503,180,function()
-        local ok,p = pcall(NS.Save,panel.name:GetText(),sections())
-        if ok then mode='profiles'; selected = p.name; refresh(); status(T('SAVED',p.name))
-        else status(tostring(p)) end
+    button(panel,L.SAVE,782,-503,180,function()
+        local valid,name = pcall(NS.CleanName,panel.name:GetText())
+        if not valid then status(tostring(name)); return end
+        local function save(overwrite)
+            local p = NS.Save(name,sections(),overwrite); mode='profiles'; selected = p.name
+            return T('SAVED',p.name)
+        end
+        local existing = NS.db.profiles[name]
+        if existing then
+            showDialog(L.OVERWRITE_TITLE,T('OVERWRITE_PROMPT',name,describe(existing)),L.OVERWRITE_ACTION,function() return save(true) end)
+            return
+        end
+        local ok,result = pcall(save)
+        if ok then refresh() end
+        status(tostring(result))
     end,true)
     button(panel,L.REVIEW,334,-544,178,review,true)
     button(panel,L.EXPORT,520,-544,86,function()
@@ -397,13 +407,19 @@ local function buildFooter()
         NS.SetMinimapHidden(not self:GetChecked())
     end)
 end
+-- Offer "Character - Spec" unless the player typed a name of their own.
+local function suggestName()
+    local name = NS.SuggestedName()
+    if panel.name:GetText() == (panel.suggested or '') then panel.name:SetText(name) end
+    panel.suggested = name
+end
 function NS.OpenUI()
     if mode=='profiles' and (not selected or not NS.db.profiles[selected]) then NS.LoadDefaultProfile() end
     if mode=='snapshots' and not NS.db.recoveries[selected or 0] then selected = NS.db.recoveries[1] and 1 or nil end
-    if panel then panel:Show(); refresh(); return end
+    if panel then panel:Show(); suggestName(); refresh(); return end
     panel = window('ForeverConfigWindow',980,640,nil,'main')
     buildHeader(); buildList(); buildDetails(); buildSections(); buildActions(); buildFooter()
-    refresh()
+    suggestName(); refresh()
 end
 
 -- Minimap launcher --------------------------------------------------------------

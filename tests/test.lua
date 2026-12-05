@@ -149,6 +149,34 @@ test('save/import collision preserves old profile and import never applies setti
     assert(imported.name=='Profile (2)' and sum==verified and #imported.warnings>#saved.warnings)
     equal(NS.db.profiles.Profile,saved); equal(live,before)
     throws(function() NS.Save('Profile',all) end)
+    equal(NS.db.profiles.Profile,saved)
+end)
+test('save overwrites a profile only when asked, even at the profile limit',function()
+    reset(); for i=1,20 do NS.Save('P'..i,{cvars=true}) end
+    local old=NS.db.profiles.P1; cvars.autoLootDefault='0'
+    throws(function() NS.Save('P1',{cvars=true}) end); assert(NS.db.profiles.P1==old)
+    local new=NS.Save(' P1 ',{cvars=true},true)
+    assert(NS.db.profiles.P1==new and new~=old and new.data.cvars.autoLootDefault=='0' and NS.Count(NS.db.profiles)==20)
+    combat=true; throws(function() NS.Save('P1',{cvars=true},true) end); combat=false
+    assert(NS.db.profiles.P1==new,'a failed capture keeps the old profile')
+    cvars.autoLootDefault='1'
+end)
+test('suggested name is the character and the talent tree with the most points',function()
+    assert(NS.TalentSpecName()==nil and NS.SuggestedName()=='Tester')
+    local points={[11]=5,[12]=31,[13]=15}
+    C_SpecializationInfo={GetActiveSpecGroup=function() return 2 end,
+        GetCombatConfigIDForSpecGroup=function(group) return group==2 and 77 or nil end}
+    C_Traits={GetConfigInfo=function(id) assert(id==77); return {treeIDs={1485}} end,
+        GetGroupDisplayInfoByTreeID=function(tree) assert(tree==1485)
+            return {{groupID=11,displayName='Beast Mastery'},{groupID=12,displayName='Marksmanship'},{groupID=13,displayName='Survival'}} end,
+        GetGroupCurrencyInfo=function(id,ids) assert(id==77)
+            local out={}; for i,g in ipairs(ids) do out[i]={traitNodeGroupID=g,currencyInfos={{spent=points[g]}}} end; return out end}
+    assert(NS.SuggestedName()=='Tester - Marksmanship')
+    points={[11]=0,[12]=0,[13]=0}; assert(NS.SuggestedName()=='Tester')
+    points={[11]=3}; C_Traits.GetGroupDisplayInfoByTreeID=function() return {{groupID=11,displayName='Bad|c\nName'}} end
+    assert(NS.SuggestedName()=='Tester - BadcName')
+    C_Traits.GetConfigInfo=function() return nil end; assert(NS.SuggestedName()=='Tester')
+    C_SpecializationInfo,C_Traits=nil,nil
 end)
 test('save keeps supported sections when one client API is unavailable',function()
     reset()
@@ -503,7 +531,13 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     ForeverConfigWindow:ClearAllPoints();ForeverConfigWindow:SetPoint('TOPLEFT',UIParent,'TOPLEFT',123,-45)
     ForeverConfigWindow.scripts.OnDragStop(ForeverConfigWindow)
     assert(NS.db.ui.positions.main.x==123 and NS.db.ui.positions.main.y==-45)
-    click('Save new'); assert(NS.Count(NS.db.profiles)==2)
+    assert(ForeverConfigWindow.name:GetText()=='Tester')
+    click('Save'); assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester)
+    local first=NS.db.profiles.Tester
+    click('Save'); assert(ForeverConfigDialog.shown and ForeverConfigDialog.title.content=='Overwrite profile')
+    assert(NS.db.profiles.Tester==first,'nothing is replaced before confirming')
+    click('Overwrite profile'); assert(not ForeverConfigDialog.shown)
+    assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester~=first)
     click('Export'); assert(ForeverConfigDialog.shown);click('Close')
     click('Addon coverage');click('Close')
     click('Review restore'); assert(ForeverConfigDialog.shown)

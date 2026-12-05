@@ -23,7 +23,7 @@ The included addon registry covers **Auctionator, Baganator, Forever Classmate, 
 ## Quick start
 
 1. Install the addon and restart WoW for first-time discovery.
-2. Type `/fconfig`, select sections, enter a profile name, and choose **Save new**.
+2. Type `/fconfig`, select sections, keep the suggested `Character - Talent spec` name or enter your own, and choose **Save**. Saving under an existing name asks before replacing that profile.
 3. Review **Addon coverage**, then **Export** a copy somewhere safe.
 4. Select a saved or imported profile, choose sections, and use **Review restore**.
 5. Read **Last restore report** and `/reload` after restoring addon settings.

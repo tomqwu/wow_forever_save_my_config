@@ -15,6 +15,7 @@ Relevant client source:
 - `Blizzard_APIDocumentationGenerated/AddOnsDocumentation.lua`: addon enumeration and loaded status.
 - `Blizzard_SettingsDefinitions_Frame` (files loaded for the camelot game type): the CVar names behind Forever's Settings menu, used for the game-settings list.
 - `Blizzard_Minimap/Camelot/AddonCompartment.xml`: Forever has the addon compartment, which reads `AddonCompartmentFunc` from the TOC.
+- `Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentsFrame.lua` and `Blizzard_APIDocumentationGenerated/SharedTraitsDocumentation.lua` (read at revision `e52e9b10ac9a55e7e3a7956f407da0872bf8a922`): the talent tree headers come from `C_Traits.GetGroupDisplayInfoByTreeID` and `C_Traits.GetGroupCurrencyInfo`, and the active config from `C_SpecializationInfo.GetCombatConfigIDForSpecGroup(GetActiveSpecGroup())`. The suggested profile name uses the group with the most points spent.
 - Installed Interface 16001 TOCs: saved-variable names and scopes. No player saved values were read during development.
 
 Runtime checks still handle missing APIs and report unsupported settings. Source compatibility is not equivalent to live-game validation.

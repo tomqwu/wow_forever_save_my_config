@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- **Default profile name.** The name box now suggests `Character - Talent spec`, for example `Tester - Marksmanship`, instead of `My settings` with a timestamp. The spec is the talent tree with the most points in your active spec group. With no points spent it is the character name alone. The suggestion updates when you reopen the window unless you typed your own name.
+- **Save can overwrite.** Saving under a name that already exists asks for confirmation and then replaces that profile, instead of refusing until you deleted it. Overwriting works at the 20-profile limit, and the old profile is kept if the new capture fails. The button is now **Save**.
+- Tested with mocked client APIs only; the talent lookup has not been checked in the live game.
+
 ## 0.8.2
 
 - **Fixed "Invalid profile notes." when saving addon data.** Every unregistered or unloaded addon added its own capture note, so players with many addons exceeded the 200-note limit and the whole save was rejected. The same failure could block the recovery snapshot before an addon restore. Each kind of skipped addon is now listed by name in shared notes.
