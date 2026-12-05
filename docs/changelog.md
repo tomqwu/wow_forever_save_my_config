@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0
+
+- **Fixed macros on action bars.** The client reports a macro slot by the spell or item the macro currently resolves to, not by the macro itself. Such slots were left out of a save without any note, and a correct restore was reported as "Client did not place the requested action". The macro is now identified from the slot's name. If several macros share the name and cannot be told apart, the slot is listed in the capture notes instead of being dropped silently.
+- **Action bars 6, 7 and 8** (slots 145-180) are saved and restored, for 156 slots in all. Profiles from this version that use those slots cannot be imported by older versions.
+- **Talent-replaced spells.** A spell saved as a talent's replacement is placed through its base spell, and a slot showing the replacement counts as restored.
+- Still not saved on action bars: flyouts, equipment sets, mounts and pets as their own slot types, the pet bar, and the temporary override and possess bars.
+- **More nameplate settings.** Game settings now include the nameplate cast bar, threat, info, enemy and friendly aura display options, simplified and stacking types, forced unit names, personal auras, debuffs on friendly plates, and soft-target nameplate size.
+- **More game settings.** Also added: every floating combat text option, emote, pet, error speech, reverb and zone music toggles, combat audio alerts, text to speech and screen narration, gamepad options, camera field of view, advanced combat logging, the bank clean-up confirmation and the Mac options. The list grew from 175 to 273 settings.
+- **Still not saved:** graphics and display, language, sound devices and channels, voice chat and network options, because they belong to the computer. Options that are not stored as game settings, such as which extra action bars are shown, are not covered either.
+- Profiles saved before this version restore as before; save again to capture the new settings.
+- Tested with mocked client APIs only. Settings the client does not have are skipped and counted in the capture notes.
+
 ## 0.10.0
 
 - **Rename.** Select a saved profile and click **Rename** to change its name. The saved settings are untouched, and a name that another profile already uses is refused rather than replaced. Recovery snapshots cannot be renamed.

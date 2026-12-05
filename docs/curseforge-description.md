@@ -12,7 +12,7 @@ Click the draggable minimap icon, pick it from the addon menu, or type **`/fconf
 - **Macros:** preserve account and character macros, including their text and icons. Restore merges by name and scope while keeping unrelated macros.
 - **Addon settings:** capture declared saved variables from loaded, registered addons. Large price, history and bag caches stay out unless you opt in. Coverage and capture notes show what was included or skipped.
 - **Game preferences:** save the options from Forever's Settings menu: interface, nameplates, raid frames, camera, mouse, chat, accessibility, and sound.
-- **Action bars:** save spells, items, macros, and empty slots across 120 standard action slots.
+- **Action bars:** save spells, items, macros, and empty slots across 156 action slots, including extra bars 6 to 8.
 
 ## Save, share, and restore
 

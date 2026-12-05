@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.10.0'
+NS.Version = '0.11.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -60,7 +60,7 @@ function NS.Validate(profile)
     if d.actions then
         ensure(type(d.actions) == 'table', 'V_ACTIONS')
         for slot,a in pairs(d.actions) do
-            ensure(integer(slot,1,120) and type(a) == 'table', 'V_ACTION_SLOT')
+            ensure((integer(slot,1,120) or integer(slot,145,180)) and type(a) == 'table', 'V_ACTION_SLOT')
             ensure(a.kind == 'empty' or a.kind == 'spell' or a.kind == 'item' or a.kind == 'macro', 'V_ACTION_TYPE')
             if a.kind == 'macro' then macro(a.macro)
             elseif a.kind ~= 'empty' then ensure(integer(a.id,1,2147483647), 'V_ACTION_ID') end

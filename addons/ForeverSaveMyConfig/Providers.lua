@@ -12,8 +12,10 @@ local function issue(audit,message)
 end
 NS.AuditIssue = issue
 -- Player-facing options from Forever's own Settings definitions (UI source
--- 1.60.1.70888), plus earlier entries kept so older profiles still validate.
--- Settings missing on the running client are skipped and reported.
+-- 1.60.1.70888, extended at 1.60.1.71309), plus earlier entries kept so older profiles still
+-- validate. Settings missing on the running client are skipped and reported.
+-- Left out on purpose because they belong to the computer, not the player: graphics and
+-- display, language, sound devices and channels, voice chat, and network options.
 NS.CVars = {
     'ActionButtonUseKeyHeldSpell', 'CameraKeepCharacterCentered', 'CameraReduceUnexpectedMovement',
     'ClipCursor', 'Outline', 'ReplaceMyPlayerPortrait', 'ReplaceOtherPlayerPortraits',
@@ -67,6 +69,46 @@ NS.CVars = {
     'softTargettingInteractKeySound', 'spellActivationOverlayOpacity', 'statusText',
     'statusTextDisplay', 'useUiScale', 'uiScale', 'whisperMode', 'worldMapShowCursorCoords',
     'worldMapShowPlayerCoords',
+    -- Added in 0.11.0 from the 1.60.1.71309 source: nameplate display, aura, threat and stacking
+    -- options, floating combat text, more sound toggles, combat audio alerts and text to speech,
+    -- gamepad, and a few camera, logging, bank and Mac options.
+    'nameplateCastBarDisplay', 'nameplateEnemyNpcAuraDisplay',
+    'nameplateEnemyPlayerAuraDisplay', 'nameplateFriendlyPlayerAuraDisplay',
+    'nameplateInfoDisplay', 'nameplateSimplifiedTypes', 'nameplateStackingTypes',
+    'nameplateThreatDisplay', 'nameplateForceShowUnitName', 'nameplateShowAllPersonalAuras',
+    'nameplateShowDebuffsOnFriendly', 'SoftTargetNameplateSize', 'SoftTargetIconFriend',
+    'floatingCombatTextAuras_v2', 'floatingCombatTextCombatDamage_v2',
+    'floatingCombatTextCombatHealingAbsorbSelf_v2',
+    'floatingCombatTextCombatHealingAbsorbTarget_v2', 'floatingCombatTextCombatHealing_v2',
+    'floatingCombatTextCombatLogPeriodicSpells_v2', 'floatingCombatTextCombatState_v2',
+    'floatingCombatTextComboPoints_v2', 'floatingCombatTextDamageReduction_v2',
+    'floatingCombatTextDodgeParryMiss_v2', 'floatingCombatTextEnergyGains_v2',
+    'floatingCombatTextFriendlyHealers_v2', 'floatingCombatTextHonorGains_v2',
+    'floatingCombatTextLowManaHealth_v2', 'floatingCombatTextPeriodicEnergyGains_v2',
+    'floatingCombatTextReactives_v2', 'floatingCombatTextRepChanges_v2',
+    'floatingCombatTextSpellMechanicsOther_v2', 'floatingCombatTextSpellMechanics_v2',
+    'Sound_EnableEmoteSounds', 'Sound_EnableErrorSpeech', 'Sound_EnablePetSounds',
+    'Sound_EnablePositionalLowPassFilter', 'Sound_EnableReverb', 'Sound_ZoneMusicNoDelay',
+    'WorldTextMinSize', 'CAADebuffSelfAlert', 'CAAEnabled', 'CAAInterruptCast',
+    'CAAInterruptCastSuccess', 'CAAPartyHealthFrequency', 'CAAPartyHealthPercent',
+    'CAAPartyHealthVoice', 'CAAPlayerCastMinTime', 'CAAPlayerCastMode', 'CAAPlayerCastVoice',
+    'CAAPlayerHealthPercent', 'CAAPlayerHealthVoice', 'CAAPulsePlayerHealthPercent',
+    'CAASayCombatEnd', 'CAASayCombatStart', 'CAASayTargetName', 'CAASayYourDebuffs',
+    'CAASayYourDebuffsFormat', 'CAASayYourDebuffsMinDuration', 'CAASayYourDebuffsVoice',
+    'CAATargetCastMinTime', 'CAATargetCastMode', 'CAATargetCastVoice', 'CAATargetDeathBehavior',
+    'CAATargetHealthPercent', 'CAATargetHealthVoice', 'CAAVoice',
+    'accessibilityScreenNarrationEnabled', 'accessibilityScreenNarrationSpeechRate',
+    'accessibilityScreenNarrationSpeechVolume', 'accessibilityScreenNarrationVoice',
+    'remoteTextToSpeech', 'remoteTextToSpeechVoice', 'speechToText', 'textToSpeech',
+    'GamePadBackPedalThreshold', 'GamePadCameraPitchSpeed', 'GamePadCameraYawSpeed',
+    'GamePadFaceMovementFreeFlying', 'GamePadFaceMovementMaxAngle',
+    'GamePadFaceMovementMaxAngleCombat', 'GamePadFaceMovementMount',
+    'GamePadFaceMovementSwimming', 'GamePadRunThreshold', 'GamepadCameraFollowOnStick',
+    'GamepadCameraFollowPitchOffset', 'GamepadFocusStateOpacity',
+    'GamepadShowPersistentInputLegend', 'GamepadSwapFriendlyTargetActions',
+    'GamepadSwapHostileTargetActions', 'GamepadSwapTargetModifiers', 'GamepadUsePartyTargeting',
+    'gamepadInvertPitch', 'gamepadInvertYaw', 'cameraFov', 'advancedCombatLogging',
+    'bankConfirmTabCleanUp', 'MacDisableOsShortcuts', 'MacUseCommandLeftClickAsRightClick',
 }
 local function api(name) assert(type(_G[name]) == 'function', T('ERR_API',name)); return _G[name] end
 function NS.OutOfCombat()
@@ -445,19 +487,80 @@ function P.addons.verify(data,audit)
 end
 
 -- Action bars ---------------------------------------------------------------
+-- Pages 1-10 (slots 1-120) are the main bar's pages, the four classic extra bars and the
+-- stance pages. Pages 13-15 (slots 145-180) are MultiBar5-7 (MultiActionBars.lua). Slots
+-- 121-144 belong to temporary override and possess bars and are not saved; nor is the pet bar.
+NS.ActionSlots = {{1,120},{145,180}}
+-- On Forever's engine GetActionInfo reports a macro slot as ("macro", spellID, "spell") or
+-- ("macro", itemID, "item") when the macro currently resolves to a spell or item, as
+-- ActionButton.lua's spell-alert handling shows. The id is the macro index only without a
+-- sub type. The slot's text is the macro's name, so the macro is found without touching the bar.
+local function slotMacros(slot, id, subType)
+    local account, character = NS.MacroLimits()
+    local total = account + character
+    local getText = C_ActionBar and C_ActionBar.GetActionText or GetActionText
+    local ok, label = pcall(getText, slot)
+    if not ok or type(label) ~= 'string' or label == '' then label = nil end
+    if not subType and type(id) == 'number' and id >= 1 and id <= total then
+        local name = GetMacroInfo(id)
+        if name and (not label or name == label) then return {id} end
+    end
+    local found = {}
+    if not label then return found end
+    for index = 1,total do
+        local name = GetMacroInfo(index)
+        if name == label then found[#found+1] = index end
+    end
+    if #found > 1 and subType == 'spell' and GetMacroSpell then
+        -- Several macros share the name: keep the ones that cast the spell the slot shows.
+        local narrowed = {}
+        for _,index in ipairs(found) do if GetMacroSpell(index) == id then narrowed[#narrowed+1] = index end end
+        if #narrowed > 0 then found = narrowed end
+    end
+    return found
+end
+local function spellForm(name, id)
+    local fn = C_Spell and C_Spell[name]
+    if not fn then return nil end
+    local ok, other = pcall(fn, id)
+    return ok and type(other) == 'number' and other or nil
+end
+-- A talent can replace a spell; the slot then reports the replacement's id.
+local function sameSpell(a, b)
+    if a == b then return true end
+    if type(a) ~= 'number' or type(b) ~= 'number' then return false end
+    return (spellForm('GetBaseSpell',a) or a) == (spellForm('GetBaseSpell',b) or b)
+        or spellForm('GetOverrideSpell',b) == a or spellForm('GetOverrideSpell',a) == b
+end
+local function slotHolds(slot, action, macroIndex)
+    local kind, id, subType = GetActionInfo(slot)
+    if action.kind == 'empty' then return kind == nil end
+    if kind ~= action.kind then return false end
+    if kind == 'macro' then
+        for _,index in ipairs(slotMacros(slot, id, subType)) do if index == macroIndex then return true end end
+        return false
+    end
+    return id == action.id or (kind == 'spell' and sameSpell(id, action.id))
+end
 P.actions = {}
 function P.actions.capture(_, report)
     local data = {}
-    -- Forever's standard 10 pages of 12 slots; extra/possess/pet bars are excluded.
     local account = NS.MacroLimits()
-    for slot = 1,120 do
-        local kind, id = api('GetActionInfo')(slot)
-        if not kind then data[slot] = { kind = 'empty' }
-        elseif kind == 'spell' or kind == 'item' then data[slot] = {kind = kind, id = id}
-        elseif kind == 'macro' then
-            local name, icon, body = api('GetMacroInfo')(id)
-            if name then data[slot] = {kind = kind, macro = {name = name, icon = icon, body = body or '', character = id > account}} end
-        else report[#report+1] = T('ACTION_UNSUPPORTED',slot,tostring(kind)) end
+    local read = api('GetActionInfo')
+    for _,range in ipairs(NS.ActionSlots) do
+        for slot = range[1],range[2] do
+            local kind, id, subType = read(slot)
+            if not kind then data[slot] = { kind = 'empty' }
+            elseif kind == 'spell' or kind == 'item' then data[slot] = {kind = kind, id = id}
+            elseif kind == 'macro' then
+                local found = slotMacros(slot, id, subType)
+                local name, icon, body
+                if #found == 1 then name, icon, body = api('GetMacroInfo')(found[1]) end
+                if name then
+                    data[slot] = {kind = kind, macro = {name = name, icon = icon, body = body or '', character = found[1] > account}}
+                else report[#report+1] = T('ACTION_MACRO_UNKNOWN',slot) end
+            else report[#report+1] = T('ACTION_UNSUPPORTED',slot,tostring(kind)) end
+        end
     end
     return data
 end
@@ -465,22 +568,26 @@ function P.actions.restore(data, report)
     assert(not api('GetCursorInfo')(), L.ERR_CURSOR)
     for slot, action in pairs(data) do
         local ok, err = pcall(function()
-            local expectedID = action.id
+            local macroIndex
             if action.kind == 'empty' then
                 api('PickupAction')(slot); api('ClearCursor')()
                 assert(not GetActionInfo(slot), L.ERR_SLOT_CLEAR); return
             elseif action.kind == 'spell' then
                 local fn = C_Spell and C_Spell.PickupSpell or PickupSpell
                 assert(fn, L.ERR_SPELL_API); fn(action.id)
+                if not GetCursorInfo() then
+                    -- Saved as a talent's replacement spell: the base spell is what can be picked up.
+                    local base = spellForm('GetBaseSpell', action.id)
+                    if base and base ~= action.id then fn(base) end
+                end
             elseif action.kind == 'item' then api('PickupItem')(action.id)
             elseif action.kind == 'macro' then
                 local index, exact = findMacro(action.macro)
-                assert(index and exact, L.ERR_MACRO_MISSING); expectedID = index; api('PickupMacro')(index)
+                assert(index and exact, L.ERR_MACRO_MISSING); macroIndex = index; api('PickupMacro')(index)
             end
             assert(GetCursorInfo(), L.ERR_ACTION_UNAVAILABLE)
             api('PlaceAction')(slot); api('ClearCursor')()
-            local kind, id = GetActionInfo(slot)
-            assert(kind == action.kind and id == expectedID, L.ERR_ACTION_PLACE)
+            assert(slotHolds(slot, action, macroIndex), L.ERR_ACTION_PLACE)
         end)
         if not ok then
             if ClearCursor then ClearCursor() end
@@ -490,12 +597,11 @@ function P.actions.restore(data, report)
 end
 function P.actions.verify(data,audit)
     for slot,action in pairs(data) do
-        local kind,id=GetActionInfo(slot);local matches=false
-        if action.kind=='empty' then matches=kind==nil
-        elseif action.kind=='macro' then
+        local matches
+        if action.kind=='macro' then
             local expected,exact=findMacro(action.macro)
-            matches=exact and kind=='macro' and id==expected
-        else matches=kind==action.kind and id==action.id end
+            matches=exact and slotHolds(slot,action,expected)
+        else matches=slotHolds(slot,action) end
         if not matches then issue(audit,T('VERIFY_ACTION',slot)) end
     end
 end

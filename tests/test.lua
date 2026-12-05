@@ -631,4 +631,57 @@ test('GUI: rename dialog renames the selected profile, quick start opens, snapsh
     assert(not ForeverConfigDialog.shown and ForeverConfigWindow.status:GetText():find('Snapshots cannot be renamed',1,true))
     click('Profiles')
 end)
+test('game settings cover the nameplate display options and list each setting once',function()
+    local seen={}
+    for _,key in ipairs(NS.CVars) do assert(not seen[key:lower()],key..' listed twice'); seen[key:lower()]=true end
+    for _,key in ipairs({'nameplateCastBarDisplay','nameplateThreatDisplay','nameplateInfoDisplay','nameplateStackingTypes',
+        'nameplateEnemyNpcAuraDisplay','floatingCombatTextCombatDamage_v2','Sound_EnableErrorSpeech','CAAEnabled','gamepadInvertPitch'}) do
+        assert(seen[key:lower()],key..' missing')
+    end
+    assert(not seen.gxmonitor and not seen.graphicsquality and not seen.sound_outputdriverindex,'machine settings stay out')
+    reset(); cvars.nameplateCastBarDisplay='5'; cvars.nameplateThreatDisplay='3'
+    local p=NS.Capture('Plates',{cvars=true}); assert(p.data.cvars.nameplateCastBarDisplay=='5')
+    cvars.nameplateCastBarDisplay='0'; cvars.nameplateThreatDisplay='0'
+    NS.Restore(p,{cvars=true}); assert(cvars.nameplateCastBarDisplay=='5' and cvars.nameplateThreatDisplay=='3')
+    cvars.nameplateCastBarDisplay=nil; cvars.nameplateThreatDisplay=nil
+end)
+test('action bars: macro slots that report a spell, bars 6-8 and replaced spells',function()
+    reset()
+    -- Like Forever's engine: a macro slot reports the spell it casts, not the macro index.
+    local macroSpell={[1]=8001,[121]=8002}
+    local realInfo=GetActionInfo
+    GetActionInfo=function(slot)
+        local a=actions[slot]; if not a then return end
+        if a.kind=='macro' and macroSpell[a.id] then return 'macro',macroSpell[a.id],'spell' end
+        return a.kind,a.id
+    end
+    C_ActionBar={GetActionText=function(slot) local a=actions[slot]; return a and a.kind=='macro' and macros[a.id].name or nil end}
+    GetMacroSpell=function(index) return macroSpell[index] end
+    actions[150]={kind='macro',id=1}; actions[180]={kind='spell',id=77}; actions[130]={kind='spell',id=5}
+    local p=NS.Capture('Bars',{actions=true})
+    assert(p.data.actions[2].macro.name=='Local' and p.data.actions[2].macro.character,'slot 2 is the character macro')
+    assert(p.data.actions[150].macro.name=='Pet' and p.data.actions[180].id==77 and p.data.actions[145].kind=='empty')
+    assert(p.data.actions[130]==nil and p.data.actions[121]==nil,'override and possess slots are not saved')
+    NS.Validate(p); p.data.actions[130]={kind='empty'}; throws(function() NS.Validate(p) end); p.data.actions[130]=nil
+    actions[2]=nil; actions[150]={kind='spell',id=9}; actions[180]=nil
+    local report=NS.Restore(p,{actions=true})
+    assert(actions[2].id==121 and actions[150].id==1 and actions[180].id==77)
+    assert(not report:find('Action slot',1,true),report)
+    -- Two macros share a name: the one casting the slot's spell is saved.
+    macros[5]={name='Pet',icon=3,body='/cast Other'}; macroSpell[5]=8005; actions[150]={kind='macro',id=5}
+    assert(NS.Capture('Twins',{actions=true}).data.actions[150].macro.body=='/cast Other')
+    macroSpell[5]=8001; local twins=NS.Capture('Unknown',{actions=true})
+    assert(twins.data.actions[150]==nil and table.concat(twins.warnings,'\n'):find('slot 150 holds a macro that could not be identified',1,true))
+    macros[5]=nil; macroSpell[5]=nil; actions[150]={kind='macro',id=1}
+    -- A talent replaced spell 77 with 78: only the base can be picked up, and the slot reports 78.
+    local pickup=C_Spell.PickupSpell
+    C_Spell.PickupSpell=function(id) if id==77 then cursor={kind='spell',id=78} elseif id~=78 then pickup(id) end end
+    C_Spell.GetBaseSpell=function(id) return id==78 and 77 or id end
+    C_Spell.GetOverrideSpell=function(id) return id==77 and 78 or id end
+    p.data.actions[180]={kind='spell',id=78}; actions[180]=nil
+    report=NS.Restore(p,{actions=true})
+    assert(actions[180].id==78 and not report:find('Action slot',1,true),report)
+    C_Spell.PickupSpell=pickup; C_Spell.GetBaseSpell=nil; C_Spell.GetOverrideSpell=nil
+    GetActionInfo=realInfo; C_ActionBar=nil; GetMacroSpell=nil
+end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')
