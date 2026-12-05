@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- **Fixed the list not showing a newly saved or imported profile.** With more than eight profiles, the new one could be on another page while the list stayed where it was, with nothing highlighted. The list now turns to that page.
+- **Overwrite warns about dropped sections.** If the saved profile has sections that are not ticked now, the confirmation names them, because the new save will not contain them.
+- Pressing **Enter** in the name box saves.
+- Clearing the name box brings back the suggested `Character - Talent spec` name the next time the window opens.
+- Tested with mocked client APIs only.
+
 ## 0.9.0
 
 - **Default profile name.** The name box now suggests `Character - Talent spec`, for example `Tester - Marksmanship`, instead of `My settings` with a timestamp. The spec is the talent tree with the most points in your active spec group. With no points spent it is the character name alone. The suggestion updates when you reopen the window unless you typed your own name.

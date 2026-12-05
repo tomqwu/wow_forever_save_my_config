@@ -590,4 +590,20 @@ test('minimap button can be hidden from the window, slash command, and addon men
     ForeverConfigWindow:Hide(); ForeverSaveMyConfig_OnCompartmentClick(); assert(ForeverConfigWindow.shown)
     ForeverSaveMyConfig_OnCompartmentClick(); assert(not ForeverConfigWindow.shown)
 end)
+test('GUI save: Enter saves, the list turns to the saved profile, overwrite names dropped sections',function()
+    for name in pairs(NS.db.profiles) do NS.db.profiles[name]=nil end
+    for i=1,9 do NS.Save('A'..i,{cvars=true}) end
+    ForeverConfigWindow:Hide(); NS.OpenUI(); click('All')
+    local box=ForeverConfigWindow.name
+    box:SetText('Zed'); box.scripts.OnEnterPressed(box)
+    assert(NS.db.profiles.Zed and ForeverConfigWindow.detailName:GetText()=='Zed')
+    assert(ForeverConfigWindow.page:GetText():find('2 / 2',1,true),'the list shows the page with the saved profile')
+    click('None'); click('Save')
+    assert(ForeverConfigDialog.shown and ForeverConfigDialog.box:GetText():find('will not contain',1,true))
+    assert(ForeverConfigDialog.box:GetText():find(NS.Labels.cvars,1,true))
+    click('Close'); click('All'); click('Save')
+    assert(not ForeverConfigDialog.box:GetText():find('will not contain',1,true)); click('Close')
+    box:SetText('  '); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Tester')
+    box:SetText('Mine'); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Mine')
+end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')

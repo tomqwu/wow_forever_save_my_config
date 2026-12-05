@@ -227,6 +227,13 @@ refresh = function()
     panel.caches:SetChecked(NS.IncludeCaches())
     if panel.minimapCheck then panel.minimapCheck:SetChecked(not NS.db.ui.minimapHidden) end
 end
+-- Select a profile and turn to the page that lists it.
+local function selectProfile(name)
+    mode, selected, page = 'profiles', name, 1
+    if not name then return end
+    local names = {}; for key in pairs(NS.db.profiles) do names[#names+1] = key end; table.sort(names)
+    for index,key in ipairs(names) do if key == name then page = math.ceil(index/ROWS); break end end
+end
 local function setMode(value)
     mode, selected, page = value, nil, 1
     if value == 'snapshots' and NS.db.recoveries[1] then selected = 1 end
@@ -234,11 +241,7 @@ local function setMode(value)
     refresh()
 end
 function NS.LoadDefaultProfile()
-    mode='profiles'; selected=NS.DefaultProfileName();page=1
-    if selected then
-        local names={};for name in pairs(NS.db.profiles) do names[#names+1]=name end;table.sort(names)
-        for index,name in ipairs(names) do if name==selected then page=math.ceil(index/ROWS);break end end
-    end
+    selectProfile(NS.DefaultProfileName())
     return selected
 end
 function NS.IsUIShown() return panel ~= nil and panel:IsShown() end
@@ -347,22 +350,30 @@ end
 local function buildActions()
     text(panel,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
     panel.name = edit(panel,334,-502,438,30); panel.name:SetMaxLetters(80)
-    button(panel,L.SAVE,782,-503,180,function()
+    local function save()
         local valid,name = pcall(NS.CleanName,panel.name:GetText())
         if not valid then status(tostring(name)); return end
-        local function save(overwrite)
-            local p = NS.Save(name,sections(),overwrite); mode='profiles'; selected = p.name
+        local function capture(overwrite)
+            local p = NS.Save(name,sections(),overwrite); selectProfile(p.name)
             return T('SAVED',p.name)
         end
         local existing = NS.db.profiles[name]
         if existing then
-            showDialog(L.OVERWRITE_TITLE,T('OVERWRITE_PROMPT',name,describe(existing)),L.OVERWRITE_ACTION,function() return save(true) end)
+            -- Sections the old profile has but the new capture will not: say so before replacing.
+            local prompt,chosen,dropped = T('OVERWRITE_PROMPT',name,describe(existing)),sections(),{}
+            for _,key in ipairs(NS.Sections) do
+                if existing.data[key] and not chosen[key] then dropped[#dropped+1] = NS.Labels[key] end
+            end
+            if dropped[1] then prompt = prompt..'\n\n'..T('OVERWRITE_DROPPED',table.concat(dropped,', ')) end
+            showDialog(L.OVERWRITE_TITLE,prompt,L.OVERWRITE_ACTION,function() return capture(true) end)
             return
         end
-        local ok,result = pcall(save)
+        local ok,result = pcall(capture)
         if ok then refresh() end
         status(tostring(result))
-    end,true)
+    end
+    button(panel,L.SAVE,782,-503,180,save,true)
+    panel.name:SetScript('OnEnterPressed',function(self) self:ClearFocus(); save() end)
     button(panel,L.REVIEW,334,-544,178,review,true)
     button(panel,L.EXPORT,520,-544,86,function()
         local p = current(); if not p then status(L.SELECT_PROFILE); return end
@@ -375,7 +386,7 @@ local function buildActions()
     end)
     button(panel,L.IMPORT,612,-544,86,function()
         showDialog(L.IMPORT_TITLE,'',L.IMPORT_ACTION,function(value)
-            local p,checksum = NS.Import(value); mode='profiles'; selected = p.name
+            local p,checksum = NS.Import(value); selectProfile(p.name)
             return T('IMPORT_DONE',p.name,NS.Codec.checksumName,checksum)
         end,T('IMPORT_HINT',NS.Codec.format))
     end)
@@ -409,8 +420,8 @@ local function buildFooter()
 end
 -- Offer "Character - Spec" unless the player typed a name of their own.
 local function suggestName()
-    local name = NS.SuggestedName()
-    if panel.name:GetText() == (panel.suggested or '') then panel.name:SetText(name) end
+    local name, typed = NS.SuggestedName(), panel.name:GetText()
+    if typed == panel.suggested or not typed:find('%S') then panel.name:SetText(name) end
     panel.suggested = name
 end
 function NS.OpenUI()
