@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.9.1'
+NS.Version = '0.10.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -163,6 +163,18 @@ function NS.Save(name, sections, overwrite)
     else ensure(count(NS.db.profiles) < 20, 'ERR_PROFILE_LIMIT') end
     local profile = NS.Capture(name, sections)
     NS.db.profiles[name] = profile
+    return profile
+end
+-- Renaming changes only the name; it never replaces another profile.
+function NS.Rename(old, new)
+    local profile = NS.db.profiles[old]
+    ensure(profile, 'ERR_RENAME_MISSING')
+    new = NS.CleanName(new)
+    if new == old then return profile end
+    ensure(not NS.db.profiles[new], 'ERR_RENAME_EXISTS')
+    NS.db.profiles[old] = nil
+    profile.name = new
+    NS.db.profiles[new] = profile
     return profile
 end
 function NS.Import(text, name)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- **Rename.** Select a saved profile and click **Rename** to change its name. The saved settings are untouched, and a name that another profile already uses is refused rather than replaced. Recovery snapshots cannot be renamed.
+- **Quick start.** A new **Quick start** button in the header opens short steps for saving, restoring and moving a setup, plus hints on overwriting, renaming, how macros merge, addon coverage, limits and slash commands.
+- The action buttons are narrower to make room for **Rename**.
+- Tested with mocked client APIs only; the new button layout has not been checked in the live game.
+
 ## 0.9.1
 
 - **Fixed the list not showing a newly saved or imported profile.** With more than eight profiles, the new one could be on another page while the list stayed where it was, with nothing highlighted. The list now turns to that page.

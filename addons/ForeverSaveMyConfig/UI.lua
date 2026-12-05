@@ -265,6 +265,9 @@ local function buildHeader()
     text(panel,L.TITLE,112,-36,'GameFontNormalLarge',GOLD)
     local who = NS.CurrentCharacter()
     text(panel,T('HEADER_SUBTITLE',who,NS.Version),112,-62,'GameFontHighlightSmall',MUTED)
+    button(panel,L.QUICK_START,584,-22,128,function()
+        showDialog(L.QUICK_START,L.QUICK_START_BODY,nil,nil,L.QUICK_START_HINT)
+    end)
     button(panel,L.RESET_LAYOUT,722,-22,128,function()
         NS.db.ui.positions={}
         restorePosition(panel)
@@ -374,8 +377,8 @@ local function buildActions()
     end
     button(panel,L.SAVE,782,-503,180,save,true)
     panel.name:SetScript('OnEnterPressed',function(self) self:ClearFocus(); save() end)
-    button(panel,L.REVIEW,334,-544,178,review,true)
-    button(panel,L.EXPORT,520,-544,86,function()
+    button(panel,L.REVIEW,334,-544,150,review,true)
+    button(panel,L.EXPORT,490,-544,78,function()
         local p = current(); if not p then status(L.SELECT_PROFILE); return end
         local ok,result,checksum = pcall(NS.Export,p)
         if ok then
@@ -384,17 +387,27 @@ local function buildActions()
             showDialog(T('EXPORT_TITLE',p.name),result,nil,nil,hint)
         else status(result) end
     end)
-    button(panel,L.IMPORT,612,-544,86,function()
+    button(panel,L.IMPORT,574,-544,78,function()
         showDialog(L.IMPORT_TITLE,'',L.IMPORT_ACTION,function(value)
             local p,checksum = NS.Import(value); selectProfile(p.name)
             return T('IMPORT_DONE',p.name,NS.Codec.checksumName,checksum)
         end,T('IMPORT_HINT',NS.Codec.format))
     end)
-    button(panel,L.INSPECT,704,-544,86,function()
+    button(panel,L.INSPECT,658,-544,78,function()
         local p = current(); if not p then status(L.SELECT_PROFILE); return end
         showDialog(L.INSPECT_TITLE,NS.Inspect(p),nil,nil,L.INSPECT_HINT)
     end)
-    button(panel,L.DELETE,796,-544,80,function()
+    button(panel,L.RENAME,742,-544,78,function()
+        local p = mode=='profiles' and current(); if not p then status(L.RENAME_SELECT); return end
+        local old = selected
+        -- The dialog's text box holds the current name; whatever it holds on confirm is the new one.
+        showDialog(T('RENAME_TITLE',old),old,L.RENAME_ACTION,function(value)
+            local renamed = NS.Rename(old,value); selectProfile(renamed.name)
+            return T('RENAME_DONE',old,renamed.name)
+        end,L.RENAME_HINT)
+        dialog.box:SetFocus(); dialog.box:HighlightText()
+    end)
+    button(panel,L.DELETE,826,-544,64,function()
         local p = current(); if not p then status(L.DELETE_SELECT); return end
         local key, snapshot = selected, mode=='snapshots'
         showDialog(L.DELETE_TITLE,T(snapshot and 'DELETE_SNAPSHOT_PROMPT' or 'DELETE_PROMPT',p.name),L.DELETE_ACTION,function()
@@ -405,7 +418,7 @@ local function buildActions()
             return T('DELETE_DONE',p.name)
         end)
     end)
-    button(panel,L.RELOAD,882,-544,80,function()
+    button(panel,L.RELOAD,896,-544,66,function()
         if InCombatLockdown and InCombatLockdown() then status(L.LEAVE_COMBAT_RELOAD); return end
         ReloadUI()
     end)
