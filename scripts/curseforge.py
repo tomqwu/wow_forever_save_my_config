@@ -87,7 +87,7 @@ def main():
     if not args.dry_run and not re.fullmatch(r'[1-9]\d*', project):
         raise ValueError('Set repository variable CURSEFORGE_PROJECT_ID to the numeric project ID')
     if project == '1700438':
-        raise ValueError("Project 1700438 belongs to Hunter's Friend; configure a separate Save My Config project")
+        raise ValueError('Project 1700438 belongs to a different addon; configure the Save My Config project')
     repo = os.environ['GITHUB_REPOSITORY']
     release = json.loads(gh('release', 'view', args.tag, '--repo', repo,
                             '--json', 'assets,body,isDraft,url'))

@@ -1,6 +1,6 @@
 # CurseForge project setup — ready to copy
 
-Project information for the 0.26.3 beta. Publishing was explicitly enabled by the owner on 2026-09-20; successful `main` releases now upload their tested ZIP automatically.
+Project information for the 0.26.4 beta. Publishing was explicitly enabled by the owner on 2026-09-20; successful `main` releases now upload their tested ZIP automatically.
 
 | Field | Value |
 | --- | --- |
@@ -17,21 +17,21 @@ Project information for the 0.26.3 beta. Publishing was explicitly enabled by th
 | Website / documentation | https://github.com/tomqwu/wow_forever_save_my_config#readme |
 | Author / owner | Your CurseForge account; repository author is `tomqwu`. |
 | License | Suggested initial selection: **All Rights Reserved**. The repository currently has no declared open-source license; do not select MIT/GPL without intentionally adding that license. |
-| Required dependencies | **None**; Hunter's Friend is not required. |
+| Required dependencies | **None**. |
 
 ## File details
 
 | Field | Value |
 | --- | --- |
-| Existing addon version | **0.26.3** |
-| Display name | **Forever - Save My Config v0.26.3** |
+| Existing addon version | **0.26.4** |
+| Display name | **Forever - Save My Config v0.26.4** |
 | Release type | **Beta** (preview; live-game validation pending) |
-| ZIP asset | `ForeverSaveMyConfig-v0.26.3.zip` from the GitHub release created from `main` |
+| ZIP asset | `ForeverSaveMyConfig-v0.26.4.zip` from the GitHub release created from `main` |
 | Target game version | **1.60.1**, Interface **16001**; select the exact Forever version rather than a different Classic/Retail version. |
-| Changelog | Matching 0.26.3 entry in [changelog.md](changelog.md). |
+| Changelog | Matching 0.26.4 entry in [changelog.md](changelog.md). |
 | CurseForge project ID | **1704390** (supplied by the owner). |
 
-The GitHub Actions secret `CURSE_FORGE` is already present. The repository variable `CURSEFORGE_PROJECT_ID` is set to **1704390**. `CURSEFORGE_PUBLISH_ENABLED=true` enables uploads after the owner explicitly resumed publishing. Do not use Hunter's Friend's project ID.
+The GitHub Actions secret `CURSE_FORGE` is already present. The repository variable `CURSEFORGE_PROJECT_ID` is set to **1704390**. `CURSEFORGE_PUBLISH_ENABLED=true` enables uploads after the owner explicitly resumed publishing. Do not use any other project ID.
 
 ## Icon files
 

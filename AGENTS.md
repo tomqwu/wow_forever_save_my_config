@@ -1,8 +1,8 @@
 # Forever - Save My Config
 
 Standalone WoW Forever addon. Runtime: addons/ForeverSaveMyConfig, Interface 16001,
-SavedVariables ForeverSaveMyConfigDB, /fconfig and /fsmc. Do not reuse Hunter's
-Friend's saved database, install folder, release prefix, or CurseForge project.
+SavedVariables ForeverSaveMyConfigDB, /fconfig and /fsmc. Do not reuse another
+addon's saved database, install folder, release prefix, or CurseForge project.
 
 Verify client APIs against the Forever source when available. Preserve existing
 profiles; never read or commit private WTF data. Imports must remain data-only,

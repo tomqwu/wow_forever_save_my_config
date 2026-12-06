@@ -59,7 +59,7 @@ acceptance is complete.
 
 The repository secret `CURSE_FORGE` is consumed only inside GitHub Actions.
 Repository variable `CURSEFORGE_PROJECT_ID` is set to **1704390**, supplied by
-the owner. Hunter's Friend project 1700438 is explicitly rejected.
+the owner. Project 1700438, which belongs to a different addon, is explicitly rejected.
 `CURSEFORGE_PUBLISH_ENABLED=true` enables publication after the owner explicitly
 resumed it on 2026-09-20. Every successful `main` release uploads its tested ZIP;
 manual dry runs remain available for credential and game-version validation.

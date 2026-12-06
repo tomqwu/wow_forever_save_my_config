@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.4
+
+- Documentation only: the READMEs and project notes no longer refer to an unrelated addon. Nothing in the addon itself changed.
+
 ## 0.26.3
 
 - **The Language button applies at once.** Clicking it used to change nothing until **Reload UI**, which looked broken. The window is now rebuilt in the new language on the click; the name you typed and the selected profile are kept. The minimap button's tooltip follows after the next reload.
