@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.16.2'
+NS.Version = '0.17.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -281,9 +281,34 @@ function NS.TalentSpecName()
     name = name:gsub('[%c|]', ''):match('^%s*(.-)%s*$')
     return #name > 0 and name or nil
 end
--- "Character - Spec", or the character name alone when the spec is unknown.
+-- Tank, Healer or DPS for a talent tree. C_SpecializationInfo.GetSpecializationInfo lists each
+-- tree with its role and points spent (SpecializationInfoDocumentation.lua); the tree is matched
+-- by name, else by most points. When the client names no role, only classes whose every tree
+-- deals damage get one: a hybrid's role is never guessed.
+local ROLES = {TANK='ROLE_TANK',HEALER='ROLE_HEALER',DAMAGER='ROLE_DAMAGER'}
+local PURE_DAMAGE = {HUNTER=true,MAGE=true,ROGUE=true,WARLOCK=true}
+function NS.TalentSpecRole(spec)
+    local ok, role = pcall(function()
+        local named, top, most = nil, nil, 0
+        for index = 1,8 do
+            local _, name, _, _, treeRole, _, points = C_SpecializationInfo.GetSpecializationInfo(index)
+            if not name then break end
+            if name == spec then named = treeRole end
+            if (tonumber(points) or 0) > most then top, most = treeRole, tonumber(points) end
+        end
+        return named or top
+    end)
+    if not ok or not ROLES[role] then
+        local class = UnitClass and select(2, UnitClass('player'))
+        role = spec and PURE_DAMAGE[class] and 'DAMAGER' or nil
+    end
+    return role and L[ROLES[role]] or nil
+end
+-- "Character - Spec - Role"; the role, then the spec, is dropped when it is unknown.
 function NS.SuggestedName()
     local character, spec = UnitName and UnitName('player') or '?', NS.TalentSpecName()
+    local role = spec and NS.TalentSpecRole(spec)
+    if role then return shortName(T('DEFAULT_NAME_ROLE', character, spec, role)) end
     return shortName(spec and T('DEFAULT_NAME', character, spec) or character)
 end
 function NS.DefaultProfileName()

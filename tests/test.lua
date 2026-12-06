@@ -242,10 +242,20 @@ test('suggested name is the character and the talent tree with the most points',
             return {{groupID=11,displayName='Beast Mastery'},{groupID=12,displayName='Marksmanship'},{groupID=13,displayName='Survival'}} end,
         GetGroupCurrencyInfo=function(id,ids) assert(id==77)
             local out={}; for i,g in ipairs(ids) do out[i]={traitNodeGroupID=g,currencyInfos={{spent=points[g]}}} end; return out end}
-    assert(NS.SuggestedName()=='Tester - Marksmanship')
+    assert(NS.SuggestedName()=='Tester - Marksmanship - DPS','a hunter is DPS even when the client names no role')
+    -- The client lists each tree with its role and points; the tree is matched by name.
+    local trees={{'Holy','HEALER',5},{'Marksmanship','TANK',0},{'Retribution','DAMAGER',40}}
+    C_SpecializationInfo.GetSpecializationInfo=function(i) local t=trees[i]; if t then return i,t[1],'',1,t[2],1,t[3] end end
+    assert(NS.SuggestedName()=='Tester - Marksmanship - Tank')
+    trees[2][1]='Other name'; assert(NS.SuggestedName()=='Tester - Marksmanship - DPS','else the tree with most points')
+    trees[3][2]='NONE'; assert(NS.SuggestedName()=='Tester - Marksmanship - DPS','an unknown role falls back to the class')
+    local class=UnitClass; UnitClass=function() return 'Paladin','PALADIN' end
+    assert(NS.SuggestedName()=='Tester - Marksmanship','a hybrid class is never given a guessed role')
+    trees[3][2]='HEALER'; assert(NS.SuggestedName()=='Tester - Marksmanship - Healer')
+    UnitClass=class; C_SpecializationInfo.GetSpecializationInfo=nil
     points={[11]=0,[12]=0,[13]=0}; assert(NS.SuggestedName()=='Tester')
     points={[11]=3}; C_Traits.GetGroupDisplayInfoByTreeID=function() return {{groupID=11,displayName='Bad|c\nName'}} end
-    assert(NS.SuggestedName()=='Tester - BadcName')
+    assert(NS.SuggestedName()=='Tester - BadcName - DPS')
     C_Traits.GetConfigInfo=function() return nil end; assert(NS.SuggestedName()=='Tester')
     C_SpecializationInfo,C_Traits=nil,nil
 end)

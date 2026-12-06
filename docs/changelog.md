@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- **Role in the suggested profile name.** The name box now suggests `Character - Talent spec - Role`, for example `Imp - Affliction - DPS` or `Tester - Protection - Tank`. The role is Tank, Healer or DPS, taken from what the client reports for the talent tree.
+- If the client reports no role, hunters, mages, rogues and warlocks are named DPS, since every tree of theirs deals damage. For other classes the role is left out rather than guessed, and the name stays `Character - Talent spec`.
+- Existing profiles keep their names. Tested with mocked client APIs only; whether Forever reports a role for each tree has not been checked in the live game.
+
 ## 0.16.2
 
 - Documentation only: the CurseForge description and summary now list everything the addon saves (all action bar slot types, the pet bar, bar visibility, chat windows, HUD layouts, the addon checklist). No change to the addon's behaviour.
