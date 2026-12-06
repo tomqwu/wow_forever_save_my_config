@@ -1,16 +1,21 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.25.0'
-NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
+NS.Version = '0.26.0'
+NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat', 'addonlist', 'talents'}
 local L,T=NS.L,NS.Text
 NS.Labels = {}
 -- Refilled in place when the language changes, so tables that hold NS.Labels stay valid.
 function NS.RefreshLabels()
     for key,name in pairs({bindings='BINDINGS',macros='MACROS',addons='ADDONS',cvars='CVARS',actions='ACTIONS',
-        editmode='EDITMODE',chat='CHAT'}) do NS.Labels[key] = L['SECTION_'..name] end
+        editmode='EDITMODE',chat='CHAT',addonlist='ADDONLIST',talents='TALENTS'}) do NS.Labels[key] = L['SECTION_'..name] end
 end
 NS.RefreshLabels()
 local function str(v, max) return type(v) == 'string' and #v <= max end
+-- An addon folder name this addon will store. Its own name is refused everywhere.
+function NS.ValidAddonName(addon)
+    return str(addon,128) and addon:match('^[%w_%.!%+%- ]+$') ~= nil and not addon:find('^ ') and not addon:find(' $')
+        and not addon:find('  ',1,true) and addon ~= 'ForeverSaveMyConfig'
+end
 local function safeText(v, max) return str(v,max) and not v:find('[%c|]') end
 local function integer(v, low, high) return type(v) == 'number' and v == math.floor(v) and v >= low and v <= high end
 local function count(t) local n=0; for _ in pairs(t) do n=n+1 end; return n end
@@ -73,7 +78,9 @@ function NS.Validate(profile)
                 -- Pet action bar: each slot is a command token, a pet spell, empty, or left as is.
                 ensure(type(a) == 'table' and count(a) <= 12 and count(a) == #a, 'V_ACTIONS')
                 for index,entry in pairs(a) do
-                    ensure(integer(index,1,#a) and type(entry) == 'table' and count(entry) == 1, 'V_ACTIONS')
+                    ensure(integer(index,1,#a) and type(entry) == 'table', 'V_ACTIONS')
+                    -- A pet spell may also say whether it autocasts.
+                    ensure(count(entry) == 1 or (count(entry) == 2 and entry.spell ~= nil and type(entry.auto) == 'boolean'), 'V_ACTIONS')
                     ensure(entry.empty == true or entry.keep == true or integer(entry.spell,1,2147483647)
                         or (safeText(entry.token,64) and entry.token:match('^[%w_]+$') ~= nil), 'V_ACTIONS')
                 end
@@ -125,6 +132,19 @@ function NS.Validate(profile)
             if e.active.preset ~= nil then ensure(integer(e.active.preset,1,64) and e.active.name == nil, 'V_EDITMODE')
             else ensure(safeText(e.active.name,64) and #e.active.name > 0 and scope(e.active.type), 'V_EDITMODE') end
         end
+    end
+    if d.addonlist then
+        ensure(type(d.addonlist) == 'table' and count(d.addonlist) <= 1000, 'V_ADDONLIST')
+        for addon, enabled in pairs(d.addonlist) do ensure(NS.ValidAddonName(addon) and type(enabled) == 'boolean', 'V_ADDONLIST') end
+    end
+    if d.talents then
+        local t = d.talents
+        ensure(type(t) == 'table' and type(t.trees) == 'table' and #t.trees >= 1 and #t.trees <= 8 and count(t.trees) == #t.trees, 'V_TALENTS')
+        for _,tree in ipairs(t.trees) do
+            ensure(type(tree) == 'table' and count(tree) == 2 and safeText(tree.name,64) and integer(tree.points,0,999), 'V_TALENTS')
+        end
+        ensure(t.code == nil or (safeText(t.code,1024) and #t.code > 0), 'V_TALENTS')
+        for key in pairs(t) do ensure(key == 'trees' or key == 'code', 'V_TALENTS') end
     end
     if d.addons then
         ensure(type(d.addons) == 'table' and count(d.addons) <= 1000, 'V_ADDON_LIST')
@@ -385,8 +405,9 @@ end
 -- Forever has one trait tree per class and its node groups are the talent trees shown as
 -- headers in Blizzard_PlayerSpells/Camelot/ClassTalents. The group with the most points in
 -- the active spec group names the spec; nil when no points are spent or the API is missing.
-function NS.TalentSpecName()
-    local ok, name = pcall(function()
+-- The talent trees with the points spent in each, and the client's import code for the build.
+function NS.TalentTrees()
+    local ok, trees, code = pcall(function()
         local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())
         local treeID = C_Traits.GetConfigInfo(configID).treeIDs[1]
         local groups, ids, spent = C_Traits.GetGroupDisplayInfoByTreeID(treeID), {}, {}
@@ -394,16 +415,30 @@ function NS.TalentSpecName()
         for _,info in ipairs(C_Traits.GetGroupCurrencyInfo(configID, ids)) do
             spent[info.traitNodeGroupID] = info.currencyInfos[1] and info.currencyInfos[1].spent
         end
-        local best, most = nil, 0
-        for _,group in ipairs(groups) do
-            local points = tonumber(spent[group.groupID]) or 0
-            if points > most then best, most = group.displayName, points end
+        local list = {}
+        for index,group in ipairs(groups) do
+            if index > 8 then break end
+            local name = type(group.displayName) == 'string' and group.displayName:gsub('[%c|]', ''):match('^%s*(.-)%s*$') or ''
+            name = name:sub(1, 64):gsub('[\192-\255][\128-\191]*$', '')
+            local points = math.floor(tonumber(spent[group.groupID]) or 0)
+            list[index] = {name = name, points = math.max(0, math.min(points, 999))}
         end
-        return best
+        local text
+        if C_Traits.GenerateImportString then
+            local made, value = pcall(C_Traits.GenerateImportString, configID)
+            if made and type(value) == 'string' and #value > 0 and #value <= 1024 and not value:find('[%c|]') then text = value end
+        end
+        return list, text
     end)
-    if not ok or type(name) ~= 'string' then return nil end
-    name = name:gsub('[%c|]', ''):match('^%s*(.-)%s*$')
-    return #name > 0 and name or nil
+    if not ok or type(trees) ~= 'table' then return nil end
+    return trees, code
+end
+function NS.TalentSpecName()
+    local trees = NS.TalentTrees()
+    if not trees then return nil end
+    local best, most = nil, 0
+    for _,tree in ipairs(trees) do if tree.points > most then best, most = tree.name, tree.points end end
+    return best and #best > 0 and best or nil
 end
 -- Tank, Healer or DPS for a talent tree. C_SpecializationInfo.GetSpecializationInfo lists each
 -- tree with its role and points spent (SpecializationInfoDocumentation.lua); the tree is matched
@@ -466,7 +501,7 @@ function NS.Overview(p)
         actions = T('OV_ACTIONS',count(d.actions)-(d.actions.bars and 1 or 0)-(d.actions.pet and 1 or 0))
         local shown = {}
         for index,value in ipairs(d.actions.bars or {}) do if value then shown[#shown+1] = tostring(index+1) end end
-        if shown[1] then actions = actions..', '..T('OV_BARS',table.concat(shown,' ')) end
+        if shown[1] then actions = actions..', '..T('OV_BARS',#shown) end
         if d.actions.pet then actions = actions..', '..L.OV_PET end
     end
     add('actions', actions)
@@ -474,6 +509,12 @@ function NS.Overview(p)
     local used = 0
     for _,w in ipairs(d.chat and d.chat.windows or {}) do if w.shown or w.docked then used = used+1 end end
     add('chat', d.chat and T('OV_CHAT',used))
+    local on, off = 0, 0
+    for _,enabled in pairs(d.addonlist or {}) do if enabled then on = on+1 else off = off+1 end end
+    add('addonlist', d.addonlist and T('OV_ADDONLIST',on,off))
+    local spent = {}
+    for index,tree in ipairs(d.talents and d.talents.trees or {}) do spent[index] = tostring(tree.points) end
+    add('talents', d.talents and table.concat(spent,' / '))
     local notes = type(p.warnings) == 'table' and #p.warnings or 0
     add('notes', notes > 0 and T('OV_NOTES',notes) or L.OV_NOTES_NONE)
     return rows
@@ -505,6 +546,16 @@ function NS.Summary(p, brief)
         local used = 0
         for _,w in ipairs(d.chat.windows) do if w.shown or w.docked then used = used+1 end end
         rows[#rows+1]=T('SUMMARY_CHAT',used)
+    end
+    if d.addonlist then
+        local on, off = 0, 0
+        for _,enabled in pairs(d.addonlist) do if enabled then on = on+1 else off = off+1 end end
+        rows[#rows+1]=T('SUMMARY_ADDONLIST',on,off)
+    end
+    if d.talents then
+        local spent = {}
+        for index,tree in ipairs(d.talents.trees) do spent[index] = tree.name..' '..tree.points end
+        rows[#rows+1]=T('SUMMARY_TALENTS',table.concat(spent,' / '))
     end
     if brief and type(p.warnings) == 'table' and #p.warnings > 0 then
         rows[#rows+1]='';rows[#rows+1]=T('SUMMARY_NOTES',#p.warnings)
@@ -609,6 +660,15 @@ function NS.Inspect(profile)
         add('');add(L.INSPECT_CHAT)
         for index,w in ipairs(data.chat.windows) do value(w,'  ',T('INSPECT_CHAT_WINDOW',index)) end
     end
+    if data.addonlist then
+        add('');add(L.INSPECT_ADDONLIST)
+        for _,addon in ipairs(inspectKeys(data.addonlist)) do add('  '..addon..': '..(data.addonlist[addon] and L.ON or L.OFF)) end
+    end
+    if data.talents then
+        add('');add(L.INSPECT_TALENTS)
+        for _,tree in ipairs(data.talents.trees) do add('  '..tree.name..': '..tree.points) end
+        if data.talents.code then add('  '..T('INSPECT_TALENT_CODE',data.talents.code)) end
+    end
     if profile.warnings and #profile.warnings>0 then
         add('');add(L.INSPECT_NOTES)
         for _,warning in ipairs(profile.warnings) do add('  '..warning) end
@@ -616,7 +676,7 @@ function NS.Inspect(profile)
     if truncated then rows[#rows+1]='\n'..L.INSPECT_TRUNCATED end
     return table.concat(rows,'\n')
 end
-local ORDER = {'macros','bindings','cvars','actions','editmode','chat','addons'}
+local ORDER = {'macros','bindings','cvars','actions','editmode','chat','addonlist','talents','addons'}
 -- Dry run: the same comparisons used after a restore, against the live game.
 -- The profile as the player wants it applied: addons unticked in Addon coverage are left out.
 local function tickedAddons(profile)
@@ -684,11 +744,15 @@ function NS.RestoreJob(profile, sections)
     local original, unticked = profile
     profile, unticked = tickedAddons(profile)
     local selected = {}
-    for _,key in ipairs(NS.Sections) do if sections[key] and profile.data[key] then selected[key] = true end end
+    -- Reference-only sections (talents) are never written, backed up or post-checked.
+    for _,key in ipairs(NS.Sections) do
+        if sections[key] and profile.data[key] and not P[key].reference then selected[key] = true end
+    end
     ensure(next(selected), 'ERR_SELECT_SECTION')
     if selected.actions then ensure(GetCursorInfo and not GetCursorInfo(), 'ERR_CURSOR') end
     ensure(not NS.pendingAddons, 'ERR_RELOAD_PENDING')
     local report,preCount,preLines={},0,0
+    if sections.talents and profile.data.talents then report[#report+1]=L.TALENTS_REFERENCE end
     local function pre(line) preCount=preCount+1; if preLines<50 then report[#report+1]=line;preLines=preLines+1 end end
     if selected.addons then
         for _,addon in ipairs(unticked) do pre(T('PRECHECK_EXCLUDED',addon)) end

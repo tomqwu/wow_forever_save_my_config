@@ -230,8 +230,8 @@ local function showDialog(title, content, actionLabel, action, hint, single, pic
         check:SetEnabled(has); check:SetChecked(has and NS.db.ui.sections[key] ~= false)
         check.label:SetAlpha(has and 1 or 0.4)
     end
-    dialog.scroll.view = pick and 316 or 368
-    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint('TOPLEFT',22,pick and -148 or -96); dialog.scroll:SetHeight(dialog.scroll.view)
+    dialog.scroll.view = pick and 290 or 368
+    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint('TOPLEFT',22,pick and -174 or -96); dialog.scroll:SetHeight(dialog.scroll.view)
     dialog.input:SetShown(single and true or false)
     dialog.input:SetText(single and content or ''); dialog.input:ClearFocus()
     dialog.action:SetText(actionLabel or ''); dialog.action:SetShown(action ~= nil)
@@ -520,10 +520,10 @@ local function buildDetails()
     panel.alert = text(box,'',12,-8,'GameFontHighlightSmall'); panel.alert:SetWidth(604); panel.alert:SetHeight(24); panel.alert:SetJustifyV('TOP')
     panel.help = text(box,'',12,-8,'GameFontHighlightSmall',MUTED); panel.help:SetWidth(604); panel.help:SetHeight(112); panel.help:SetJustifyV('TOP')
     panel.cells = {}
-    for i = 1,8 do
-        local x,y = 12+((i-1)%3)*204,-36-math.floor((i-1)/3)*30
+    for i = 1,12 do
+        local x,y = 12+((i-1)%4)*152,-36-math.floor((i-1)/4)*30
         local cell = {title=text(box,'',x,y,'GameFontNormalSmall',GOLD), value=text(box,'',x,y-13,'GameFontHighlightSmall')}
-        cell.title:SetWidth(198); cell.title:SetWordWrap(false); cell.value:SetWidth(198); cell.value:SetWordWrap(false)
+        cell.title:SetWidth(146); cell.title:SetWordWrap(false); cell.value:SetWidth(146); cell.value:SetWordWrap(false)
         panel.cells[i] = cell
     end
 end

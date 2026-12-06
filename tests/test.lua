@@ -95,6 +95,20 @@ AddChatWindowChannel=function(i,v) if not unjoined[v] then listAdd(chat[i].chann
 RemoveChatWindowChannel=function(i,v) listRemove(chat[i].channels,v) end
 C_AddOns = {IsAddOnLoaded = function(name) return loadedAddons[name] end,
     GetNumAddOns = function() return 2 end, GetAddOnInfo = function(i) return i==1 and 'Example' or 'UnknownAddon' end}
+-- Per-character on/off state, as the addon list keeps it.
+addonNames,addonState={'Example','UnknownAddon','ForeverSaveMyConfig','Bad|Name'},{Example=2,UnknownAddon=0,ForeverSaveMyConfig=2,['Bad|Name']=2}
+UnitGUID=function() return 'Player-1-0000ABCD' end
+local function addonListMock()
+    local a=C_AddOns; local old={a.GetNumAddOns,a.GetAddOnInfo}
+    a.GetNumAddOns=function() return #addonNames end
+    a.GetAddOnInfo=function(i) return type(i)=='number' and addonNames[i] or i end
+    a.GetAddOnEnableState=function(name,guid) assert(guid=='Player-1-0000ABCD'); return addonState[name] or 0 end
+    a.EnableAddOn=function(name,guid) assert(guid=='Player-1-0000ABCD'); addonState[name]=2 end
+    a.DisableAddOn=function(name,guid) assert(guid=='Player-1-0000ABCD'); addonState[name]=0 end
+    a.SaveAddOns=function() addonSaves=(addonSaves or 0)+1 end
+    return function() a.GetNumAddOns,a.GetAddOnInfo=old[1],old[2]; a.GetAddOnEnableState,a.EnableAddOn,a.DisableAddOn,a.SaveAddOns=nil,nil,nil,nil end
+end
+_G.addonListMock=addonListMock
 local actions,cursor
 GetActionInfo = function(slot) local a=actions[slot]; if a then return a.kind,a.id end end
 GetCursorInfo = function() return cursor and cursor.kind end
@@ -123,7 +137,8 @@ local function petDefaults()
 end
 petDefaults(); NUM_PET_ACTION_SLOTS=10; PET_ACTION_ATTACK='Attack'; PET_ACTION_FOLLOW='Follow'; PET_ACTION_WAIT='Stay'
 PetHasActionBar=function() return petOut end
-GetPetActionInfo=function(slot) local a=petBar[slot]; if a then return a.token or 'Spell',nil,a.token~=nil,nil,nil,nil,a.spell end end
+GetPetActionInfo=function(slot) local a=petBar[slot]; if a then return a.token or 'Spell',nil,a.token~=nil,nil,a.allowed,a.auto,a.spell end end
+TogglePetAutocast=function(slot) local a=petBar[slot]; if a and a.allowed and not a.locked then a.auto=not a.auto end end
 PickupPetAction=function(slot)
     local held=cursor and cursor.pet; local prev=petBar[slot]
     petBar[slot]=held; cursor=prev and {kind='petaction',pet=prev} or nil
@@ -762,7 +777,7 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
         assert(not shown:find('Default local',1,true) and not shown:find('Capture notes',1,true))
         assert(shown:find('KEY BINDINGS',1,true) and shown:find('MACROS',1,true) and shown:find('LEFT OUT',1,true))
         assert(not ForeverConfigWindow.help.shown and not NS.Summary(p,true):find('variables)',1,true))
-        local rows=NS.Overview(p); assert(#rows==8 and rows[1].key=='bindings' and rows[8].key=='notes')
+        local rows=NS.Overview(p); assert(#rows==10 and rows[1].key=='bindings' and rows[8].key=='addonlist' and rows[9].key=='talents' and rows[10].key=='notes')
         local had=p.data.macros; p.data.macros=nil; assert(NS.Overview(p)[2].value==nil); p.data.macros=had
         table.insert(p.warnings,'Skipped something long'); assert(NS.Summary(p,true):find('note(s) on what was left out. Click Inspect',1,true))
         assert(NS.Summary(p):find('Skipped something long',1,true) and NS.Inspect(p):find('Skipped something long',1,true))
@@ -1193,5 +1208,72 @@ test('language: the saved choice replaces the client language, labels follow, ba
     b.scripts.OnClick(b); assert(NS.db.ui.language=='zhTW')
     b.scripts.OnClick(b); assert(NS.db.ui.language==nil and b.content=='Language: Auto')
     assert(ForeverConfigWindow.status.content:find('Reload UI to apply',1,true))
+end)
+test('addons on/off: saved per character, restored with a rollback, never touches this addon',function()
+    reset(); NS.db.recoveries={}; NS.pendingAddons=nil; NS.db.staged=nil
+    throws(function() NS.Capture('None',{addonlist=true}) end) -- no addon list API on this mock yet
+    local undo=addonListMock(); addonState.Example=2; addonState.UnknownAddon=0
+    local p=NS.Capture('List',{addonlist=true,cvars=true})
+    equal(p.data.addonlist,{Example=true,UnknownAddon=false})
+    assert(NS.Summary(p):find('Addon list: 1 on, 1 off',1,true) and NS.Inspect(p):find('  UnknownAddon: off',1,true))
+    NS.Export(NS.Import(NS.Export(p))); NS.db.profiles[p.name]=nil
+    addonState.Example=0; addonState.UnknownAddon=2
+    assert(NS.PreviewText(p,{addonlist=true}):find('Addon Example should be on',1,true))
+    p.data.addonlist.Gone=true
+    local report=NS.Restore(p,{addonlist=true})
+    assert(addonState.Example==2 and addonState.UnknownAddon==0 and addonState.ForeverSaveMyConfig==2 and addonSaves>=1)
+    assert(report:find('1 addon(s) in the profile are not installed',1,true) and report:find('after Reload UI',1,true))
+    equal(NS.LatestRecovery().data.addonlist,{Example=false,UnknownAddon=true})
+    assert(NS.PreviewText(p,{addonlist=true})==NS.L.PREVIEW_SAME)
+    p.data.addonlist.Gone=nil
+    for _,bad in ipairs({'ForeverSaveMyConfig','Bad|Name',' x'}) do
+        p.data.addonlist[bad]=true; throws(function() NS.Validate(p) end); p.data.addonlist[bad]=nil
+    end
+    p.data.addonlist.Example='yes'; throws(function() NS.Validate(p) end); p.data.addonlist.Example=true
+    undo()
+end)
+test('talents: saved for reference, compared in the preview, never part of a restore',function()
+    reset(); NS.db.recoveries={}; NS.pendingAddons=nil; NS.db.staged=nil
+    throws(function() NS.Capture('None',{talents=true}) end)
+    local points={[11]=30,[12]=21,[13]=0}
+    C_SpecializationInfo={GetActiveSpecGroup=function() return 1 end,GetCombatConfigIDForSpecGroup=function() return 77 end}
+    C_Traits={GetConfigInfo=function() return {treeIDs={1485}} end,
+        GetGroupDisplayInfoByTreeID=function() return {{groupID=11,displayName='Affliction'},{groupID=12,displayName='Demonology'},{groupID=13,displayName='Destruction'}} end,
+        GetGroupCurrencyInfo=function(_,ids) local out={} for i,id in ipairs(ids) do out[i]={traitNodeGroupID=id,currencyInfos={{spent=points[id]}}} end return out end,
+        GenerateImportString=function(id) return 'CODE-'..id..'-'..points[11] end}
+    local p=NS.Capture('Build',{talents=true,cvars=true})
+    equal(p.data.talents,{trees={{name='Affliction',points=30},{name='Demonology',points=21},{name='Destruction',points=0}},code='CODE-77-30'})
+    assert(NS.Summary(p):find('Talents (reference): Affliction 30 / Demonology 21 / Destruction 0',1,true))
+    assert(NS.Inspect(p):find('Import code: CODE-77-30',1,true) and NS.Overview(p)[9].value=='30 / 21 / 0')
+    NS.Export(NS.Import(NS.Export(p))); NS.db.profiles[p.name]=nil
+    assert(NS.PreviewText(p,{talents=true})==NS.L.PREVIEW_SAME)
+    points[11]=20; points[13]=10
+    local preview=NS.PreviewText(p,{talents=true})
+    assert(preview:find('Talents Affliction: profile 30 points, current 20',1,true) and preview:find('Destruction',1,true))
+    -- Ticking talents alone restores nothing; with another section the report says they are not applied.
+    throws(function() NS.Restore(p,{talents=true}) end); assert(not NS.LatestRecovery())
+    local report=NS.Restore(p,{talents=true,cvars=true})
+    assert(report:find('Talents are not applied',1,true) and report:find(NS.L.POSTCHECK_OK,1,true))
+    assert(not NS.LatestRecovery().data.talents and points[11]==20,'talents are neither backed up nor changed')
+    p.data.talents.code='bad|code'; throws(function() NS.Validate(p) end); p.data.talents.code=nil
+    p.data.talents.trees[1].points=-1; throws(function() NS.Validate(p) end); p.data.talents.trees[1].points=30
+    p.data.talents.extra=1; throws(function() NS.Validate(p) end)
+    C_SpecializationInfo,C_Traits=nil,nil
+end)
+test('pet autocast: saved with the pet spell, set back on restore, reported when refused',function()
+    reset(); NS.db.recoveries={}; NS.pendingAddons=nil; NS.db.staged=nil
+    petBar[4].allowed=true; petBar[4].auto=true; petBar[5].allowed=true; petBar[5].auto=false
+    local p=NS.Capture('Pet',{actions=true})
+    assert(p.data.actions.pet[4].auto==true and p.data.actions.pet[5].auto==false and p.data.actions.pet[1].auto==nil)
+    NS.Export(NS.Import(NS.Export(p))); NS.db.profiles[p.name]=nil
+    petBar[4].auto=false; petBar[5].auto=true
+    assert(NS.PreviewText(p,{actions=true}):find('Pet bar slot 4 autocast differs',1,true))
+    local report=NS.Restore(p,{actions=true})
+    assert(petBar[4].auto==true and petBar[5].auto==false and not report:find('autocast could not',1,true))
+    assert(NS.PreviewText(p,{actions=true})==NS.L.PREVIEW_SAME)
+    petBar[4].auto=false; petBar[4].locked=true; NS.pendingAddons=nil
+    assert(NS.Restore(p,{actions=true}):find('Pet bar slot 4: autocast could not be changed',1,true))
+    p.data.actions.pet[1].auto=true; throws(function() NS.Validate(p) end); p.data.actions.pet[1].auto=nil
+    p.data.actions.pet[4].auto='yes'; throws(function() NS.Validate(p) end)
 end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')

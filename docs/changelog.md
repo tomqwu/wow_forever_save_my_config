@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.0
+
+- **Addons on / off.** A new section saves which installed addons are switched on for the character. Restoring switches addons on or off to match, for this character only, and takes effect after **Reload UI**. Addons in the profile that are not installed are skipped and counted in the report; addons installed since the save are left alone. This addon never switches itself off.
+- **Talents, for reference.** A new section saves the points in each talent tree and, when the client provides one, the import code of the build. Talents are never applied: spent points cannot be undone from a recovery snapshot. The restore preview and the status line show when your talents differ from the profile, and **Inspect** shows the saved build and its code.
+- **Pet autocast.** The pet bar now also saves whether each pet spell autocasts, and a restore sets it back. If the game refuses the change, the report names the slot.
+- **Window.** The sections box and **Review & restore** have the two new checkboxes. The profile panel now has four columns to fit the two new cells, with shorter values.
+- Exports that include the two new sections or pet autocast cannot be imported by versions before 0.26.0. Older exports still import here.
+- The client calls were checked against the Forever interface source. The behaviour itself is tested with mocked client APIs only, not in the live game.
+
 ## 0.25.0
 
 - **Language button.** A **Language** button in the window header switches the addon between Auto (the game's language), English, Simplified Chinese and Traditional Chinese. Click it to step through the choices, then click **Reload UI**: the new language applies after the reload. The choice is saved with your profiles and shared by all characters.

@@ -871,6 +871,11 @@ local function petKey(slot)
     if name then return '?' end
     return nil
 end
+-- Whether the pet spell in a slot can autocast, and whether it does.
+local function petAutocast(slot)
+    local _, _, _, _, allowed, enabled = GetPetActionInfo(slot)
+    return allowed and true or false, enabled and true or false
+end
 local function petWanted(entry)
     if entry.token then return 't:'..entry.token elseif entry.spell then return 's:'..entry.spell end
 end
@@ -882,7 +887,11 @@ local function capturePet()
         if not key then pet[slot] = {empty = true}
         elseif key == '?' then pet[slot] = {keep = true}
         elseif key:sub(1,2) == 't:' then pet[slot] = {token = key:sub(3)}
-        else pet[slot] = {spell = tonumber(key:sub(3))} end
+        else
+            pet[slot] = {spell = tonumber(key:sub(3))}
+            local allowed, enabled = petAutocast(slot)
+            if allowed then pet[slot].auto = enabled end
+        end
     end
     return pet
 end
@@ -929,6 +938,18 @@ local function restorePet(pet, report)
             if not done[slot] then report[#report+1] = T('PET_SLOT_FAILED',slot) end
         end
     end
+    -- Autocast, for spells that ended up where the profile has them.
+    for slot = 1,slots do
+        local want = pet[slot].auto
+        if want ~= nil and done[slot] then
+            local allowed, enabled = petAutocast(slot)
+            if allowed and enabled ~= want then
+                if type(TogglePetAutocast) == 'function' then pcall(TogglePetAutocast, slot) end
+                local _, after = petAutocast(slot)
+                if after ~= want then report[#report+1] = T('PET_AUTOCAST_FAILED',slot) end
+            end
+        end
+    end
     -- Saved-empty slots are cleared last, once everything wanted elsewhere has been moved out.
     for slot = 1,slots do
         local current = pet[slot].empty and petKey(slot)
@@ -941,6 +962,9 @@ local function verifyPet(pet, audit)
         local key, current = petWanted(pet[slot]), petKey(slot)
         if (key and current ~= key) or (pet[slot].empty and current and current:sub(1,2) == 's:') then
             issue(audit, T('VERIFY_PET',slot))
+        elseif key and pet[slot].auto ~= nil then
+            local allowed, enabled = petAutocast(slot)
+            if allowed and enabled ~= pet[slot].auto then issue(audit, T('VERIFY_PET_AUTO',slot)) end
         end
     end
 end
@@ -956,6 +980,66 @@ local function barToggles()
     for index = 1,#list do list[index] = list[index] and true or false end
     while #list > 7 do list[#list] = nil end
     return list[1] ~= nil and list or nil
+end
+-- Which addons are switched on for this character. Changes need a reload to take effect.
+P.addonlist = {}
+local function addonApi()
+    local a = C_AddOns
+    assert(a and a.GetNumAddOns and a.GetAddOnInfo and a.GetAddOnEnableState and a.EnableAddOn and a.DisableAddOn
+        and type(UnitGUID) == 'function', L.ERR_ADDONLIST_API)
+    local guid = UnitGUID('player')
+    assert(type(guid) == 'string', L.ERR_ADDONLIST_API)
+    return a, guid
+end
+-- This addon is never listed: a profile must not be able to switch off the tool that restores it.
+local function installedAddons(a, guid)
+    local list = {}
+    for index = 1,math.min(tonumber(a.GetNumAddOns()) or 0, 1000) do
+        local name = a.GetAddOnInfo(index)
+        if NS.ValidAddonName(name) then list[name] = (tonumber(a.GetAddOnEnableState(name, guid)) or 0) > 0 end
+    end
+    return list
+end
+function P.addonlist.capture()
+    return installedAddons(addonApi())
+end
+function P.addonlist.restore(data, report)
+    local a, guid = addonApi()
+    local now, missing = installedAddons(a, guid), 0
+    for name, enabled in pairs(data) do
+        if now[name] == nil then missing = missing+1
+        elseif now[name] ~= enabled then
+            if enabled then a.EnableAddOn(name, guid) else a.DisableAddOn(name, guid) end
+        end
+    end
+    if a.SaveAddOns then a.SaveAddOns() end
+    if missing > 0 then report[#report+1] = T('ADDONLIST_MISSING',missing) end
+    report[#report+1] = L.ADDONLIST_RELOAD
+end
+function P.addonlist.verify(data, audit)
+    local now = installedAddons(addonApi())
+    for name, enabled in pairs(data) do
+        if now[name] ~= nil and now[name] ~= enabled then issue(audit, T('VERIFY_ADDONLIST',name,enabled and L.ON or L.OFF)) end
+    end
+end
+-- Talents are saved to look at and compare. They are never applied: spending points cannot be
+-- undone from a recovery snapshot, so reference = true keeps the section out of every restore.
+P.talents = {reference = true}
+function P.talents.capture()
+    local trees, code = NS.TalentTrees()
+    assert(trees and #trees > 0, L.ERR_TALENT_API)
+    return {trees = trees, code = code}
+end
+function P.talents.restore() end
+function P.talents.verify(data, audit)
+    local trees, code = NS.TalentTrees()
+    if not trees then return end
+    local same = true
+    for index, saved in ipairs(data.trees) do
+        local points = trees[index] and trees[index].points or 0
+        if points ~= saved.points then same = false; issue(audit, T('VERIFY_TALENT',saved.name,saved.points,points)) end
+    end
+    if same and data.code and code and data.code ~= code then issue(audit, L.VERIFY_TALENT_CODE) end
 end
 P.actions = {}
 function P.actions.capture(_, report)
