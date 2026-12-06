@@ -203,7 +203,7 @@ local function showDialog(title, content, actionLabel, action, hint, single, pic
             local value = dialog.single and dialog.input:GetText() or dialog.box:GetText()
             local ok,result,after = pcall(dialog.callback,value)
             if ok then
-                dialog:Hide(); refresh()
+                driftProfile = nil; dialog:Hide(); refresh()
                 if result then status(result) end
                 if after then after() end
             else dialog.error:SetText('|cffff8888'..tostring(result)..'|r');NS.Say(result) end
@@ -237,6 +237,18 @@ function describe(p)
     local when = date('%Y-%m-%d %H:%M',p.created)
     return T('ROW_SUBTITLE',p.source.character,when)
 end
+-- The comparison is cached per profile table; anything that may change the live setup clears it.
+local ALERT = '|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16|t'
+local driftProfile, driftText
+local function driftOf(p)
+    if mode ~= 'profiles' then return nil end
+    if driftProfile ~= p then
+        local count, large = NS.Drift(p)
+        driftProfile = p
+        driftText = count and (large and '|cffff6060' or '|cffffd060')..ALERT..' '..T(large and 'DRIFT_LARGE' or 'DRIFT_SMALL',count)..'|r' or nil
+    end
+    return driftText
+end
 refresh = function()
     if not panel then return end
     local list = entries()
@@ -260,9 +272,10 @@ refresh = function()
     local p = current()
     if p then
         panel.detailCrest:SetTexture(crest(p.source.class))
-        panel.detailName:SetText(p.name)
+        local drift = driftOf(p)
+        panel.detailName:SetText(drift and ALERT..' '..p.name or p.name)
         panel.detailMeta:SetText(T('DETAIL_META',p.source.character,p.source.class,date('%Y-%m-%d %H:%M',p.created),p.source.build))
-        panel.details:SetText(NS.Summary(p))
+        panel.details:SetText(drift and drift..'\n\n'..NS.Summary(p) or NS.Summary(p))
     else
         panel.detailCrest:SetTexture(iconPath)
         panel.detailName:SetText(mode=='snapshots' and L.RECOVERY or L.TITLE)
@@ -573,6 +586,7 @@ end
 function NS.OpenUI()
     if mode=='profiles' and (not selected or not NS.db.profiles[selected]) then NS.LoadDefaultProfile() end
     if mode=='snapshots' and not NS.db.recoveries[selected or 0] then selected = NS.db.recoveries[1] and 1 or nil end
+    driftProfile = nil
     if panel then panel:Show(); suggestName(); refresh(); return end
     panel = window('ForeverConfigWindow',980,640+GUIDE_HEIGHT,nil,'main')
     body = CreateFrame('Frame',nil,panel); body:SetPoint('TOPLEFT',0,-GUIDE_HEIGHT); body:SetSize(980,640)

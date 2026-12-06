@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.0
+
+- **Unsaved-difference alert.** When you select a profile saved from the character you are playing, the window compares it with your live setup. If something differs, an alert icon appears next to the profile name and the details open with a line saying how many settings differ.
+  - Fewer than 20: a yellow note that these changes are not backed up, pointing to **Save current setup**.
+  - 20 or more: a red note that another profile may have been applied to this character, pointing to **Review & restore**.
+- Addon data is not counted, because addons rewrite their own data constantly. Profiles from other characters and snapshots get no alert. Nothing is checked in combat.
+- The check runs when the window opens, when you pick a profile, and after a save or restore. There is no login or chat reminder.
+- Tested with mocked client APIs only; not checked in the live game.
+
 ## 0.18.0
 
 - **Checkboxes in Review & restore.** The preview window now has a checkbox for each section (key bindings, macros, action bars and so on) above the preview. Tick or untick one and the "will restore" list and the preview update at once; **Apply selected** restores exactly what is ticked. Sections the profile does not contain are greyed out. The ticks stay in step with the Sections box in the main window.

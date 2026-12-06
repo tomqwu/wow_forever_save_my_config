@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.18.0'
+NS.Version = '0.19.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -486,6 +486,17 @@ function NS.Preview(profile, sections)
         end
     end
     return audit
+end
+-- How far the live setup has moved from a profile of this character. Addon data is left out:
+-- addons rewrite their own data all the time, so it would always count as changed.
+NS.DriftLarge = 20
+function NS.Drift(profile)
+    if type(profile) ~= 'table' or type(profile.source) ~= 'table' or profile.source.character ~= NS.CurrentCharacter() then return nil end
+    local sections = {}
+    for _,key in ipairs(NS.Sections) do sections[key] = key ~= 'addons' end
+    local ok, audit = pcall(NS.Preview, profile, sections)
+    if not ok or audit.count == 0 then return nil end
+    return audit.count, audit.count >= NS.DriftLarge
 end
 function NS.PreviewText(profile, sections)
     local ok, audit = pcall(NS.Preview, profile, sections)

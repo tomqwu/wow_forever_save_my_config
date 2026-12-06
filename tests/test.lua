@@ -1024,4 +1024,25 @@ test('HUD layouts: capture, merge restore, active layout, limits, preview and ro
     local none=NS.Capture('No HUD',{editmode=true,cvars=true})
     assert(not none.data.editmode and table.concat(none.warnings,'\n'):find('Edit Mode layouts are unavailable',1,true))
 end)
+test('difference alert: yellow for a few unsaved changes, red for many, none for other characters',function()
+    reset(); cvars.autoLootDefault='1'; local p=NS.Save('Drift',{cvars=true})
+    p=NS.db.profiles.Drift; assert(NS.Drift(p)==nil,'a fresh save has no gap')
+    ForeverConfigWindow:Hide(); NS.OpenUI(); click('Profiles')
+    local w=ForeverConfigWindow
+    assert(w.detailName.content=='Drift' and not w.details:GetText():find('not backed up',1,true))
+    cvars.autoLootDefault='0'
+    local count,large=NS.Drift(p); assert(count==1 and large==false)
+    w:Hide(); NS.OpenUI()
+    assert(w.detailName.content:find('Alert',1,true) and w.detailName.content:find('Drift',1,true))
+    assert(w.details:GetText():find('1 setting(s) changed since this profile was saved',1,true))
+    local limit=NS.DriftLarge; NS.DriftLarge=1
+    count,large=NS.Drift(p); assert(count==1 and large==true)
+    w:Hide(); NS.OpenUI()
+    assert(w.details:GetText():find('another profile may have been applied',1,true))
+    NS.DriftLarge=limit
+    local who=p.source.character; p.source.character='Someone-Else'
+    assert(NS.Drift(p)==nil,'profiles of other characters are not compared'); p.source.character=who
+    cvars.autoLootDefault='1'; w:Hide(); NS.OpenUI()
+    assert(w.detailName.content=='Drift' and NS.Drift(p)==nil)
+end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')
