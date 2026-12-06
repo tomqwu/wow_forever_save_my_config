@@ -88,6 +88,24 @@ class ToolsTests(unittest.TestCase):
                 install.install(target, manifest)
             self.assertEqual(changed.read_text(), '-- local edit')
 
+    def test_install_scan_registers_local_addons_and_survives_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            addons = Path(directory)
+            for name, body in (('LFG - How It Should Be', '## Interface: 16001\n## SavedVariables: LFGDB\n'),
+                               ('OldOnly', '## Interface: 11509\n## SavedVariables: OldDB\n')):
+                (addons / name).mkdir()
+                (addons / name / f'{name}.toc').write_text(body)
+            target, manifest = addons / 'ForeverSaveMyConfig', addons / 'manifest.json'
+            install.install(target, manifest, scan=True)
+            local = (target / 'Registry.lua').read_text()
+            self.assertIn('["LFG - How It Should Be"] = {', local)
+            self.assertIn('["LFGDB"] = "account"', local)
+            self.assertNotIn('OldDB', local)
+            self.assertNotIn('ForeverSaveMyConfig', local)
+            install.install(target, manifest, scan=True)  # its own scanned registry is not an unexpected edit
+            install.install(target, manifest)  # without --scan the bundled registry returns
+            self.assertEqual((target / 'Registry.lua').read_bytes(), (ROOT / 'addons/ForeverSaveMyConfig/Registry.lua').read_bytes())
+
     def test_versions_match(self):
         import re
         toc = (package.ADDON / 'ForeverSaveMyConfig.toc').read_text()

@@ -16,7 +16,9 @@ scripts/package.py. Verify a single ForeverSaveMyConfig/ ZIP root and matching
 source bytes. Test PowerShell changes on synthetic data with
 tests/test_powershell.ps1. Distinguish mocks from live client testing.
 
-Install using scripts/install.py, preserving unexpected files/edits. Never write
+Install using scripts/install.py --scan, preserving unexpected files/edits; --scan
+regenerates only the installed Registry.lua from that client's TOC declarations,
+so expect that one file to differ from source. Never commit a scanned registry. Never write
 live SavedVariables or restart the game. First addon discovery needs a user
 restart; updates use /reload. Keep build products and install manifests ignored.
 As of 2026-11-03 the active `wowf` client is `_forever_`; `_classic_beta_` is a

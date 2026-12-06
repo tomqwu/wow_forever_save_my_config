@@ -9,7 +9,8 @@ ADDON = ROOT / 'addons/ForeverSaveMyConfig'
 IDENTIFIER = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 # Folder names such as !BugGrabber or +Wowhead_Looter load in the client.
 # Kept in step with Update-AddonRegistry.ps1 and Profiles.lua validation.
-FOLDER = re.compile(r'[A-Za-z0-9_.!+-]+')
+# Single inner spaces are allowed too ("LFG - How It Should Be").
+FOLDER = re.compile(r'[A-Za-z0-9_.!+-]+(?: [A-Za-z0-9_.!+-]+)*')
 GAME_TYPE = 'camelot'  # WoW Forever's game type for TOC load conditions.
 CONDITION = re.compile(r'\s*\[([A-Za-z]+)\s*([^\]]*)\]\s*$')
 

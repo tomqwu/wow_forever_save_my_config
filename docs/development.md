@@ -80,3 +80,5 @@ the GitHub release and workflow artifacts. Existing matching receipts skip repea
 uploads. A failed or uncertain POST must not be retried without checking the
 project's Files page; the API does not offer an idempotency key. File acceptance
 does not imply moderation approval or an update to project-page metadata.
+
+`python3 scripts/install.py '<AddOns>' --scan` installs and then regenerates the installed `Registry.lua` from the TOC declarations in that client folder. The scanned file's digest goes into the install manifest, so the next install recognises it as its own. The repository's bundled registry is not changed. The installed `Registry.lua` then differs from the source by design; every other file must still match byte for byte.

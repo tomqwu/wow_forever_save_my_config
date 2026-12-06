@@ -25,7 +25,7 @@ function Split-Directive([string]$value) {
 }
 foreach ($folder in (Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name)) {
     if ($folder.Name -eq 'ForeverSaveMyConfig' -or $folder.Name.StartsWith('Blizzard_')) { continue }
-    if ($folder.Name -cnotmatch '^[A-Za-z0-9_.!+-]+$') { throw "Unsupported addon folder: $($folder.Name)" }
+    if ($folder.Name -cnotmatch '^[A-Za-z0-9_.!+-]+( [A-Za-z0-9_.!+-]+)*$') { throw "Unsupported addon folder: $($folder.Name)" }
     $candidates = [Collections.Generic.List[string]]::new()
     foreach ($toc in (Get-ChildItem -LiteralPath $folder.FullName -Filter '*.toc' | Sort-Object Name)) {
         $meta = @{}

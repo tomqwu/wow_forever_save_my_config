@@ -259,6 +259,10 @@ test('schema refuses malformed actions, unknown CVars and self-targeting globals
     NS.Validate(p)
     p.data.addons['Bad"Name']={variables={}}; throws(function() NS.Validate(p) end); p.data.addons['Bad"Name']=nil
     p.data.addons['!BugGrabber']=nil
+    p.data.addons['LFG - How It Should Be']={variables={}}; NS.Validate(p); p.data.addons['LFG - How It Should Be']=nil
+    for _,bad in ipairs({' Lead','Trail ','Two  spaces'}) do
+        p.data.addons[bad]={variables={}}; throws(function() NS.Validate(p) end); p.data.addons[bad]=nil
+    end
     p.schema=2; throws(function() NS.Validate(p) end)
 end)
 test('restore creates independent recovery, replaces bindings, keeps active set',function()
@@ -386,6 +390,22 @@ test('addon caches are skipped on save and restore unless the player opts in',fu
     assert(table.concat(NS.AddonCoverage(),'\n'):find('Example: 3 declared variables (1 cache variables included)',1,true))
     NS.Caches.Example=nil; ExampleCache=nil
 end)
+test('addons unticked in Addon coverage are left out of saves, previews and restores',function()
+    reset(); local full=NS.Capture('Full',{addons=true,cvars=true})
+    NS.db.ui.addonsOff.Example=true
+    local p=NS.Capture('Without',{addons=true,cvars=true})
+    assert(not p.data.addons.Example and table.concat(p.warnings,'\n'):find('Unticked in Addon coverage, not saved: Example',1,true))
+    ExampleDB.nested.scale=9
+    assert(NS.PreviewText(full,{addons=true})==NS.L.PREVIEW_SAME,'an unticked addon is not previewed')
+    local report=NS.Restore(full,{addons=true})
+    assert(ExampleDB.nested.scale==9 and report:find('Pre-load: Example is unticked in Addon coverage',1,true))
+    assert(full.data.addons.Example and not NS.LatestRecovery().data.addons.Example)
+    NS.pendingAddons=nil; NS.db.ui.addonsOff.Example=nil
+    assert(NS.PreviewText(full,{addons=true})~=NS.L.PREVIEW_SAME)
+    NS.Restore(full,{addons=true}); assert(ExampleDB.nested.scale==1.5)
+    NS.Initialize({ui={addonsOff={Example=true,Other='yes',[5]=true}}})
+    assert(NS.db.ui.addonsOff.Example==true and NS.db.ui.addonsOff.Other==nil and NS.db.ui.addonsOff[5]==nil)
+end)
 test('recovery keeps five snapshots and never evicts the one being restored',function()
     reset(); local p=NS.Capture('Test',{cvars=true})
     for i=1,6 do cvars.autoLootDefault=tostring(i); NS.Restore(p,{cvars=true}) end
@@ -482,6 +502,7 @@ function methods:GetFrameLevel() return 1 end
 function methods:GetCenter() return self.centerX or 0,self.centerY or 0 end
 function methods:GetEffectiveScale() return self.effectiveScale or 1 end
 function methods:SetChecked(v) self.checked=v end
+function methods:SetEnabled(v) self.enabled=v and true or false end
 function methods:GetChecked() return self.checked end
 function methods:SetShown(v) self.shown=v end
 function methods:IsShown() return self.shown end
@@ -542,7 +563,19 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     click('Overwrite profile'); assert(not ForeverConfigDialog.shown)
     assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester~=first)
     click('Export'); assert(ForeverConfigDialog.shown);click('Close')
-    click('Addon coverage');click('Close')
+    click('Addon coverage'); assert(ForeverConfigCoverage.shown)
+    local function coverRow(name)
+        for _,check in ipairs(ForeverConfigCoverage.rows) do if check.shown and check.item.name==name then return check end end
+    end
+    local example,unknown=coverRow('Example'),coverRow('UnknownAddon')
+    assert(example.checked and example.enabled and example.label.content:find('2 declared variables',1,true))
+    assert(not unknown.checked and not unknown.enabled and unknown.label.content:find('not registered',1,true))
+    unknown.scripts.OnClick(unknown); assert(not next(NS.db.ui.addonsOff),'an unregistered addon cannot be ticked')
+    example.checked=false; example.scripts.OnClick(example)
+    assert(NS.db.ui.addonsOff.Example and not coverRow('Example').checked)
+    click('Tick all'); assert(not next(NS.db.ui.addonsOff) and coverRow('Example').checked)
+    click('Untick all'); assert(NS.db.ui.addonsOff.Example and NS.db.ui.addonsOff.Disabled)
+    click('Tick all'); click('Next'); click('Previous'); click('Done'); assert(not ForeverConfigCoverage.shown)
     click('Review & restore'); assert(ForeverConfigDialog.shown)
     assert(ForeverConfigDialog.box:GetText():find('PREVIEW',1,true))
     click('Apply selected');assert(NS.LatestRecovery())

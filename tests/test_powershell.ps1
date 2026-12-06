@@ -57,11 +57,14 @@ try {
         "## SavedVariables: WT_Minimap, WT_EnableProfessions [AllowLoadGameType classic][ExcludeLoadGameType camelot]`n" +
         "## SavedVariables: WT_Minimap, WT_TrainAll [AllowLoadGameType camelot][ExcludeLoadGameType classic]`n" +
         "## SavedVariablesPerCharacter: WT_IgnoredSpells")
+    New-Item -ItemType Directory -Path (Join-Path $addons 'LFG - How It Should Be') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $addons 'LFG - How It Should Be\LFG.toc') -Value "## Interface: 16001`n## SavedVariables: LFGSpacedDB"
     & (Join-Path $tools 'Update-AddonRegistry.ps1') -AddOnsPath $addons
     $registry = Get-Content -LiteralPath (Join-Path $addons 'ForeverSaveMyConfig\Registry.lua') -Raw
     Assert ($registry.Contains('["ExampleDB"] = "account"')) 'Account declaration missing'
     Assert ($registry.Contains('["CharacterDB"] = "character"')) 'Character declaration missing'
     Assert ($registry.Contains('["!BugGrabber"] = {')) 'Symbol folder name missing'
+    Assert ($registry.Contains('["LFG - How It Should Be"] = {')) 'Folder name with spaces missing'
     Assert ($registry.Contains('["WT_TrainAll"] = "account"')) 'Forever-only declaration missing'
     Assert (-not $registry.Contains('WT_EnableProfessions')) 'Classic-only declaration included'
     Assert ($registry.Contains('["WT_IgnoredSpells"] = "character"')) 'Unconditional declaration missing'

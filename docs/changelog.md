@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+
+- **Addon coverage is a checklist.** It was a block of text with a **Select all** button that only selected the text. It now lists every addon with a checkbox: ticked addons are saved and restored with the **Addon saved variables** section, unticked ones are left out of saves, previews and restores. **Tick all**, **Untick all** and paging are included.
+- **Unregistered addons are greyed out** and marked "cannot be saved yet", instead of the instruction "run registry scan" that could not be followed in game. The window says the scan runs outside the game.
+- **Profile notes are plainer.** The note for unregistered addons now starts with "NOT saved", and the details heading says the box holds what the profile contains followed by notes on what was left out.
+- **Addon folders with spaces** in their name, such as `LFG - How It Should Be`, no longer stop the registry scanners.
+- **Developer install:** `scripts/install.py --scan` regenerates the installed registry from that client's TOC declarations after each install, so a local registry is no longer replaced by an update.
+- Tested with mocked client APIs only; the checklist window has not been checked in the live game. The PowerShell scanner change is covered by its Windows test in CI.
+
 ## 0.13.2
 
 - **The name box follows your profile.** After a rename the name box holds the new name, and clicking a profile in the list puts its name there. **Save current setup** then updates that profile, after the usual overwrite confirmation. Opening the window still suggests "Character - Talent spec".

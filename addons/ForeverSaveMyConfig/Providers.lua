@@ -481,6 +481,29 @@ end
 
 -- Addon saved variables -----------------------------------------------------
 P.addons = {}
+function NS.AddonOff(addon) return NS.db and NS.db.ui.addonsOff and NS.db.ui.addonsOff[addon] == true or false end
+-- One entry per installed or registered addon, for the checklist in the window.
+function NS.AddonCoverageList()
+    local list,known={},{}
+    for addon, variables in pairs(NS.Registry) do
+        known[addon] = true
+        local n,caches = 0,0
+        for name in pairs(variables) do n = n+1; if NS.IsCache(addon,name) then caches = caches+1 end end
+        list[#list+1] = {name=addon,registered=true,loaded=NS.Loaded(addon) and true or false,variables=n,caches=caches}
+    end
+    local count = C_AddOns and C_AddOns.GetNumAddOns or GetNumAddOns
+    local info = C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo
+    if count and info then
+        for i = 1,count() do
+            local name = info(i)
+            if name ~= 'ForeverSaveMyConfig' and not known[name] and not name:match('^Blizzard_') then
+                list[#list+1] = {name=name,registered=false,loaded=NS.Loaded(name) and true or false,variables=0,caches=0}
+            end
+        end
+    end
+    table.sort(list,function(a,b) return a.name:lower() < b.name:lower() end)
+    return list
+end
 function NS.AddonCoverage()
     local rows,known,unregistered={},{},{}
     for addon, variables in pairs(NS.Registry) do
@@ -516,9 +539,10 @@ local function noteAddons(report, key, names)
     if line then report[#report+1] = T(key,line) end
 end
 function P.addons.capture(_, report)
-    local data, unloaded = {}, {}
+    local data, unloaded, excluded = {}, {}, {}
     for addon, variables in pairs(NS.Registry) do
-        if NS.Loaded(addon) then
+        if NS.AddonOff(addon) then excluded[#excluded+1] = addon
+        elseif NS.Loaded(addon) then
             local entries, skipped = {}, 0
             for name, scope in pairs(variables) do
                 if NS.SkipCache(addon, name) then skipped = skipped+1
@@ -533,6 +557,7 @@ function P.addons.capture(_, report)
         else unloaded[#unloaded+1] = addon end
     end
     local _,unregistered=NS.AddonCoverage()
+    noteAddons(report, 'ADDONS_EXCLUDED', excluded)
     noteAddons(report, 'ADDONS_UNLOADED', unloaded)
     noteAddons(report, 'ADDONS_UNREGISTERED', unregistered)
     return data

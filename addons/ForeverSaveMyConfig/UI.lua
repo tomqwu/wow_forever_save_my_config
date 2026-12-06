@@ -1,6 +1,6 @@
 local _, NS = ...
 local L,T=NS.L,NS.Text
-local panel, body, dialog = nil, nil, nil
+local panel, body, dialog, coverage = nil, nil, nil, nil
 -- The cards below the header live in `body`, which sits under the three-step guide strip.
 local GUIDE_HEIGHT = 54
 local mode, selected, page = 'profiles', nil, 1
@@ -274,7 +274,71 @@ function NS.IsUIShown() return panel ~= nil and panel:IsShown() end
 function NS.HideUI() if panel then panel:Hide() end end
 
 -- Main window -------------------------------------------------------------------
-local function checkbox(parent, label, x, y, onClick)
+local checkbox
+-- Addon checklist: tick the addons whose settings are saved and restored.
+local COVER_ROWS, COVER_COLS = 13, 2
+function NS.ShowCoverage()
+    if not coverage then
+        coverage = window('ForeverConfigCoverage',840,566,panel,'coverage')
+        coverage:SetFrameLevel(panel:GetFrameLevel()+20)
+        text(coverage,L.ADDON_COVERAGE,22,-18,'GameFontNormalLarge',GOLD)
+        divider(coverage,18,-42,804)
+        text(coverage,L.COVERAGE_HINT,22,-58,'GameFontHighlightSmall',MUTED):SetWidth(796)
+        coverage.rows, coverage.page = {}, 1
+        local function render()
+            local list = NS.AddonCoverageList()
+            local per = COVER_ROWS*COVER_COLS
+            local pages = math.max(1,math.ceil(#list/per)); coverage.page = math.max(1,math.min(coverage.page,pages))
+            local ticked,registered = 0,0
+            for _,item in ipairs(list) do
+                if item.registered then registered = registered+1; if not NS.AddonOff(item.name) then ticked = ticked+1 end end
+            end
+            coverage.count:SetText(T('COVER_PAGE',coverage.page,pages,ticked,registered,#list-registered))
+            for i,check in ipairs(coverage.rows) do
+                local item = list[(coverage.page-1)*per+i]
+                check.item = item; check:SetShown(item ~= nil); check.label:SetShown(item ~= nil)
+                if item then
+                    local note
+                    if not item.registered then note = L.COVERAGE_UNREGISTERED
+                    elseif not item.loaded then note = L.COVERAGE_UNLOADED
+                    else
+                        note = T('COVERAGE_DECLARED',item.variables)
+                        if item.caches > 0 then note = note..T(NS.IncludeCaches() and 'COVERAGE_CACHES_IN' or 'COVERAGE_CACHES_OUT',item.caches) end
+                    end
+                    check.label:SetText(item.name..'  |cff8f96a3'..note..'|r')
+                    check:SetChecked(item.registered and not NS.AddonOff(item.name))
+                    check:SetEnabled(item.registered); check:SetAlpha(item.registered and 1 or 0.35)
+                    check.label:SetAlpha(item.registered and 1 or 0.6)
+                end
+            end
+        end
+        coverage.render = render
+        for i=1,COVER_ROWS*COVER_COLS do
+            local col,row = math.floor((i-1)/COVER_ROWS),(i-1)%COVER_ROWS
+            local check = checkbox(coverage,'',22+col*400,-112-row*30,function(self)
+                if not self.item or not self.item.registered then return end
+                NS.db.ui.addonsOff[self.item.name] = (not self:GetChecked()) and true or nil
+                render()
+            end)
+            check.label:SetWidth(360); check.label:SetWordWrap(false)
+            coverage.rows[i] = check
+        end
+        local function setAll(value)
+            for _,item in ipairs(NS.AddonCoverageList()) do
+                if item.registered then NS.db.ui.addonsOff[item.name] = (not value) and true or nil end
+            end
+            render()
+        end
+        button(coverage,L.COVER_ALL,22,-520,110,function() setAll(true) end)
+        button(coverage,L.COVER_NONE,138,-520,110,function() setAll(false) end)
+        button(coverage,L.PREVIOUS,268,-520,96,function() coverage.page = coverage.page-1; render() end)
+        button(coverage,L.NEXT,370,-520,96,function() coverage.page = coverage.page+1; render() end)
+        coverage.count = text(coverage,'',476,-522,'GameFontHighlightSmall',MUTED); coverage.count:SetWidth(214)
+        button(coverage,L.DONE,700,-520,118,function() coverage:Hide() end,true)
+    end
+    coverage.page = 1; coverage.render(); coverage:Show()
+end
+function checkbox(parent, label, x, y, onClick)
     local check = CreateFrame('CheckButton',nil,parent,'UICheckButtonTemplate')
     check:SetPoint('TOPLEFT',x,y); check:SetSize(24,24)
     check:SetScript('OnClick',onClick)
@@ -298,6 +362,7 @@ local function buildHeader()
         NS.db.ui.positions={}
         restorePosition(panel)
         if dialog then restorePosition(dialog) end
+        if coverage then restorePosition(coverage) end
         if NS.ResetMinimapPosition then NS.ResetMinimapPosition() end
         status(L.RESET_DONE)
     end)
@@ -343,9 +408,7 @@ local function buildList()
     button(list,'<',10,-428,36,function() page = page-1; refresh() end)
     panel.page = text(list,'',56,-436,'GameFontHighlightSmall',MUTED); panel.page:SetWidth(190)
     button(list,'>',254,-428,36,function() page = page+1; refresh() end)
-    tip(button(body,L.ADDON_COVERAGE,18,-588,146,function()
-        showDialog(L.ADDON_COVERAGE,table.concat(NS.AddonCoverage(),'\n'),nil,nil,L.COVERAGE_HINT)
-    end),L.TIP_COVERAGE)
+    tip(button(body,L.ADDON_COVERAGE,18,-588,146,function() NS.ShowCoverage() end),L.TIP_COVERAGE)
     tip(button(body,L.LAST_REPORT,172,-588,146,function() showDialog(L.LAST_REPORT,NS.db.lastReport or L.NO_REPORT) end),L.TIP_REPORT)
 end
 local function buildDetails()

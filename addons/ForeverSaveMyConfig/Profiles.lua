@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.13.2'
+NS.Version = '0.14.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -83,7 +83,8 @@ function NS.Validate(profile)
     if d.addons then
         ensure(type(d.addons) == 'table' and count(d.addons) <= 1000, 'V_ADDON_LIST')
         for addon, entry in pairs(d.addons) do
-            ensure(str(addon,128) and addon:match('^[%w_%.!%+%-]+$') and addon ~= 'ForeverSaveMyConfig', 'V_ADDON_NAME')
+            ensure(str(addon,128) and addon:match('^[%w_%.!%+%- ]+$') and not addon:find('^ ') and not addon:find(' $')
+                and not addon:find('  ',1,true) and addon ~= 'ForeverSaveMyConfig', 'V_ADDON_NAME')
             ensure(type(entry) == 'table' and type(entry.variables) == 'table', 'V_ADDON_VARS')
             for name,v in pairs(entry.variables) do
                 ensure(str(name,128) and name:match('^[%a_][%w_]*$') and name ~= 'ForeverSaveMyConfigDB', 'V_VAR_NAME')
@@ -120,6 +121,12 @@ function NS.Initialize(db)
         if type(db.ui.sections[key]) ~= 'boolean' then db.ui.sections[key] = true end
     end
     if type(db.ui.addonCaches) ~= 'boolean' then db.ui.addonCaches = false end
+    -- Addons unticked in Addon coverage: left out of saves and restores.
+    local off = {}
+    if type(db.ui.addonsOff) == 'table' then
+        for name,value in pairs(db.ui.addonsOff) do if type(name) == 'string' and value == true then off[name] = true end end
+    end
+    db.ui.addonsOff = off
     if type(db.ui.minimapHidden) ~= 'boolean' then db.ui.minimapHidden = false end
     NS.db = db
 end
@@ -370,8 +377,24 @@ function NS.Inspect(profile)
 end
 local ORDER = {'macros','bindings','cvars','actions','editmode','addons'}
 -- Dry run: the same comparisons used after a restore, against the live game.
+-- The profile as the player wants it applied: addons unticked in Addon coverage are left out.
+local function tickedAddons(profile)
+    local addons = profile.data.addons
+    if not addons then return profile, {} end
+    local kept, dropped = {}, {}
+    for addon,entry in pairs(addons) do
+        if NS.AddonOff(addon) then dropped[#dropped+1] = addon else kept[addon] = entry end
+    end
+    if not dropped[1] then return profile, dropped end
+    table.sort(dropped)
+    local view = {}; for key,value in pairs(profile) do view[key] = value end
+    view.data = {}; for key,value in pairs(profile.data) do view.data[key] = value end
+    view.data.addons = kept
+    return view, dropped
+end
 function NS.Preview(profile, sections)
     NS.OutOfCombat(); NS.Validate(profile)
+    profile = tickedAddons(profile)
     local audit = {count=0,lines={}}
     for _,key in ipairs(ORDER) do
         if sections[key] and profile.data[key] and P[key].verify then
@@ -403,6 +426,8 @@ end
 function NS.LatestRecovery() return NS.db and NS.db.recoveries[1] end
 function NS.Restore(profile, sections)
     NS.OutOfCombat(); NS.Validate(profile)
+    local original, unticked = profile
+    profile, unticked = tickedAddons(profile)
     local selected = {}
     for _,key in ipairs(NS.Sections) do if sections[key] and profile.data[key] then selected[key] = true end end
     ensure(next(selected), 'ERR_SELECT_SECTION')
@@ -411,6 +436,7 @@ function NS.Restore(profile, sections)
     local report,preCount,preLines={},0,0
     local function pre(line) preCount=preCount+1; if preLines<50 then report[#report+1]=line;preLines=preLines+1 end end
     if selected.addons then
+        for _,addon in ipairs(unticked) do pre(T('PRECHECK_EXCLUDED',addon)) end
         for _,addon in ipairs(inspectKeys(profile.data.addons)) do
             local entry=profile.data.addons[addon]
             if not NS.Loaded(addon) then pre(T('PRECHECK_ADDON',addon,count(entry.variables)))
@@ -439,7 +465,7 @@ function NS.Restore(profile, sections)
             end
         end
     end
-    pushRecovery(backup, profile)
+    pushRecovery(backup, original)
     report[#report+1]=L.RECOVERY_SAVED
     -- Macro IDs may reorder after edits: restore bars after macros, resolve by identity.
     local processed,attempted,failed={},{},false
