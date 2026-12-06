@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0
+
+- **Saving no longer freezes the game.** **Save current setup** now works in small steps, about 8 ms per frame, behind a progress bar that names the addon being copied. The window cannot be clicked until it finishes. If you enter combat mid-save, the save stops and nothing is stored.
+- **Less work per save.** A save used to copy every addon value and then encode the whole profile twice more just to measure it. The sizes are now taken while copying, so those two extra passes are gone.
+- The freeze was never disk writing: WoW writes saved data only on `/reload` or logout. It was the copying of addon data, all in one frame.
+- One very large addon value is still copied in a single step, so a short hitch can remain on that step. Restores, and the recovery snapshot they take first, still run in one go.
+- The size check is now an estimate on the safe side, so a profile very close to the limit may leave out one value it could just have held.
+- Tested with mocked client APIs only; the progress bar and the timing have not been checked in the live game.
+
 ## 0.22.0
 
 - **The window opens on your current profile.** The addon now remembers, per character, the profile you last picked, saved, renamed or imported. After a login or `/reload` the window selects that profile, whatever it is called. Before, it always picked the newest profile of the character.

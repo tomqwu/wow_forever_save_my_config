@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.22.0'
+NS.Version = '0.23.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -204,19 +204,28 @@ end
 -- All addon data together can exceed what one profile may hold. Leave out the largest variables,
 -- with a note for each, instead of failing the whole save. keep(addon, name) marks variables that
 -- go last: a recovery snapshot needs the ones the restore is about to overwrite.
-local function fitAddons(profile, keep)
-    local ok, err = pcall(C.Pack, profile)
-    if ok then return end
+-- The total is estimated from the sizes measured while copying, always on the high side, so the
+-- whole profile is not packed a second and third time just to measure it.
+local function fitAddons(profile, keep, sizes)
     local addons = profile.data.addons
-    if not addons then error(err, 0) end
-    local list, bytes, nodes = {}, 0, 0
+    profile.data.addons = nil
+    local ok, packed, nodes = pcall(C.Pack, profile)
+    profile.data.addons = addons
+    if not ok then error(packed, 0) end
+    if not addons then return end
+    local bytes, list = #packed+64, {}
+    nodes = nodes+16
     for addon, entry in pairs(addons) do
+        nodes, bytes = nodes+8, bytes+#addon+64
         for name, saved in pairs(entry.variables) do
-            local packed, size = C.Pack(saved.value)
-            list[#list+1] = {addon=addon, name=name, bytes=#packed, nodes=size, keep=keep and keep(addon,name) and true or false}
-            bytes, nodes = bytes+#packed, nodes+size
+            local size = sizes and sizes[addon..'\0'..name]
+            if not size then local text, n = C.Pack(saved.value); size = {n, #text} end
+            local item = {addon=addon, name=name, nodes=size[1]+10, bytes=size[2]+#name+96, keep=keep and keep(addon,name) and true or false}
+            list[#list+1] = item
+            nodes, bytes = nodes+item.nodes, bytes+item.bytes
         end
     end
+    if nodes <= C.maxNodes and bytes <= C.maxBytes then return end
     table.sort(list, function(a, b)
         if a.keep ~= b.keep then return b.keep end
         if a.nodes ~= b.nodes then return a.nodes > b.nodes end
@@ -224,18 +233,19 @@ local function fitAddons(profile, keep)
         return a.name < b.name
     end)
     local index = 0
-    local function drop()
+    while nodes > C.maxNodes or bytes > C.maxBytes do
         index = index+1
-        local item = list[index]; if not item then return false end
+        local item = list[index]
+        if not item then error('Data is too complex.', 0) end
         addons[item.addon].variables[item.name] = nil
         bytes, nodes = bytes-item.bytes, nodes-item.nodes
         table.insert(profile.warnings, 1, T('ADDON_VAR_TOO_BIG',item.addon,item.name))
-        return true
     end
-    while (nodes > C.maxNodes*0.9 or bytes > C.maxBytes*0.9) and drop() do end
-    while not pcall(C.Pack, profile) do if not drop() then error(err, 0) end end
 end
-function NS.Capture(name, sections, requireAll, keep)
+-- A capture as a list of small steps. job.step() runs the next one and returns true when
+-- job.profile is ready; job.done, job.total and job.label say how far it is. The window runs a few
+-- steps per frame; NS.Capture runs them all at once.
+function NS.CaptureJob(name, sections, requireAll, keep)
     NS.OutOfCombat()
     local _, class = UnitClass('player')
     local version, build = GetBuildInfo()
@@ -243,20 +253,62 @@ function NS.Capture(name, sections, requireAll, keep)
         character = NS.CurrentCharacter(),
         class = class or '?', build = tostring(version)..' / '..tostring(build),
     }, data = {}, warnings = {}}
+    local steps, sizes, failed = {}, {}, {}
+    local function fail(key, err)
+        if requireAll then error(T('ERR_CAPTURE',NS.Labels[key],tostring(err)), 0) end
+        failed[key] = true
+        table.insert(profile.warnings, 1, T('CAPTURE_SKIPPED',NS.Labels[key],cleanCaptureError(err)))
+    end
     for _,key in ipairs(NS.Sections) do
-        if sections[key] then
-            local ok, result = pcall(P[key].capture, sections, profile.warnings)
-            if ok then profile.data[key] = result
-            elseif requireAll then error(T('ERR_CAPTURE',NS.Labels[key],tostring(result)), 0)
-            else table.insert(profile.warnings, 1, T('CAPTURE_SKIPPED',NS.Labels[key],cleanCaptureError(result))) end
+        if sections[key] and key == 'addons' and P.addons.captureSteps then
+            local planned, addonSteps, finish = pcall(P.addons.captureSteps, profile.warnings, sizes)
+            if not planned then
+                local err = addonSteps
+                steps[#steps+1] = {label = NS.Labels[key], run = function() fail(key, err) end}
+            else
+                for _,item in ipairs(addonSteps) do
+                    steps[#steps+1] = {label = item.label, run = function()
+                        if failed[key] then return end
+                        local ok, err = pcall(item.fn)
+                        if not ok then fail(key, err) end
+                    end}
+                end
+                steps[#steps+1] = {label = NS.Labels[key], run = function()
+                    if failed[key] then return end
+                    local ok, result = pcall(finish)
+                    if ok then profile.data[key] = result else fail(key, result) end
+                end}
+            end
+        elseif sections[key] then
+            steps[#steps+1] = {label = NS.Labels[key], run = function()
+                local ok, result = pcall(P[key].capture, sections, profile.warnings)
+                if ok then profile.data[key] = result else fail(key, result) end
+            end}
         end
     end
-    ensure(next(profile.data), 'ERR_NOTHING_CAPTURED')
-    fitAddons(profile, keep)
-    boundNotes(profile.warnings, MAX_NOTES-1) -- Leave room for the note added on import.
-    NS.Validate(profile)
-    C.Pack(profile) -- Fail before changing the saved database if aggregate data exceeds limits.
-    return profile
+    steps[#steps+1] = {label = L.SAVE_FINISH, run = function()
+        ensure(next(profile.data), 'ERR_NOTHING_CAPTURED')
+        fitAddons(profile, keep, sizes) -- Fails before the saved database changes if the data cannot fit.
+        boundNotes(profile.warnings, MAX_NOTES-1) -- Leave room for the note added on import.
+        NS.Validate(profile)
+    end}
+    local job = {done = 0, total = #steps, label = steps[1].label}
+    function job.step()
+        if job.profile then return true end
+        NS.OutOfCombat()
+        local step = steps[job.done+1]
+        step.run()
+        job.done = job.done+1
+        if job.done >= job.total then job.profile = profile; return true end
+        job.label = steps[job.done+1].label
+        return false
+    end
+    return job
+end
+function NS.Capture(name, sections, requireAll, keep)
+    local job = NS.CaptureJob(name, sections, requireAll, keep)
+    while not job.step() do end
+    return job.profile
 end
 function NS.CleanName(name)
     ensure(type(name) == 'string', 'ERR_NAME_TYPE')
@@ -272,6 +324,23 @@ function NS.Save(name, sections, overwrite)
     local profile = NS.Capture(name, sections)
     NS.db.profiles[name] = profile
     return profile
+end
+-- The same save in steps: the profile is stored by the step that finishes the job.
+function NS.SaveJob(name, sections, overwrite)
+    name = NS.CleanName(name)
+    if NS.db.profiles[name] then ensure(overwrite, 'ERR_NAME_EXISTS')
+    else ensure(count(NS.db.profiles) < 20, 'ERR_PROFILE_LIMIT') end
+    local job = NS.CaptureJob(name, sections)
+    local step = job.step
+    function job.step()
+        if not step() then return false end
+        if not job.stored then
+            if not NS.db.profiles[name] then ensure(count(NS.db.profiles) < 20, 'ERR_PROFILE_LIMIT') end
+            NS.db.profiles[name] = job.profile; job.stored = true
+        end
+        return true
+    end
+    return job
 end
 -- Renaming changes only the name; it never replaces another profile.
 function NS.Rename(old, new)

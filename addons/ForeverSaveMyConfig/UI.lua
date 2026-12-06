@@ -557,6 +557,42 @@ local function review()
         end
     end,L.REVIEW_HINT,false,{data=p.data,content=content})
 end
+-- Run a job a few steps per frame behind a progress bar, so a large save does not freeze the game.
+-- The cover takes the mouse, so nothing else in the window can be clicked meanwhile.
+local FRAME_BUDGET = 8 -- milliseconds of work per frame
+local function runJob(job, title, finished)
+    local busy = panel.busy
+    if not busy then
+        busy = CreateFrame('Frame',nil,panel); panel.busy = busy
+        busy:SetAllPoints(panel); busy:SetFrameLevel(panel:GetFrameLevel()+15); busy:EnableMouse(true)
+        fill(busy,{0,0,0,0.78})
+        local box = card(busy,290,-300,400,96)
+        busy.title = text(box,'',16,-14,'GameFontNormal',GOLD); busy.title:SetWidth(368); busy.title:SetWordWrap(false)
+        busy.bar = CreateFrame('StatusBar',nil,box); busy.bar:SetPoint('TOPLEFT',16,-40); busy.bar:SetSize(368,16)
+        busy.bar:SetStatusBarTexture('Interface\\TargetingFrame\\UI-StatusBar')
+        busy.bar:SetStatusBarColor(GOLD[1],GOLD[2],GOLD[3])
+        fill(busy.bar,{0,0,0,0.6},'BACKGROUND'); border(busy.bar,GOLD_DIM,0.55)
+        busy.label = text(box,'',16,-66,'GameFontHighlightSmall',MUTED); busy.label:SetWidth(368); busy.label:SetWordWrap(false)
+    end
+    local function show()
+        busy.bar:SetMinMaxValues(0,job.total); busy.bar:SetValue(job.done)
+        busy.label:SetText(T('SAVE_STEP',job.label,math.min(job.done+1,job.total),job.total))
+    end
+    busy.title:SetText(title); show()
+    busy:SetScript('OnUpdate',function()
+        local start = debugprofilestop and debugprofilestop()
+        repeat
+            local ok,done = pcall(job.step)
+            if not ok or done then
+                busy:SetScript('OnUpdate',nil); busy:Hide()
+                if ok then finished(job.profile) else status(tostring(done):gsub('^%S*%.lua:%d+:%s*','')) end
+                return
+            end
+        until not start or debugprofilestop()-start >= FRAME_BUDGET
+        show()
+    end)
+    busy:Show()
+end
 local function buildActions()
     text(body,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
     panel.name = edit(body,334,-502,438,30); panel.name:SetMaxLetters(80)
@@ -564,8 +600,11 @@ local function buildActions()
         local valid,name = pcall(NS.CleanName,panel.name:GetText())
         if not valid then status(tostring(name)); return end
         local function capture(overwrite)
-            local p = NS.Save(name,sections(),overwrite); selectProfile(p.name)
-            return T('SAVED',p.name)
+            local ok,job = pcall(NS.SaveJob,name,sections(),overwrite)
+            if not ok then status(tostring(job)); return end
+            runJob(job,T('SAVING',name),function(p)
+                selectProfile(p.name); driftProfile = nil; refresh(); status(T('SAVED',p.name))
+            end)
         end
         local existing = NS.db.profiles[name]
         if existing then
@@ -575,12 +614,10 @@ local function buildActions()
                 if existing.data[key] and not chosen[key] then dropped[#dropped+1] = NS.Labels[key] end
             end
             if dropped[1] then prompt = prompt..'\n\n'..T('OVERWRITE_DROPPED',table.concat(dropped,', ')) end
-            showDialog(L.OVERWRITE_TITLE,prompt,L.OVERWRITE_ACTION,function() return capture(true) end)
+            showDialog(L.OVERWRITE_TITLE,prompt,L.OVERWRITE_ACTION,function() return nil,function() capture(true) end end)
             return
         end
-        local ok,result = pcall(capture)
-        if ok then refresh() end
-        status(tostring(result))
+        capture()
     end
     tip(button(body,L.SAVE,782,-503,180,save,true),L.TIP_SAVE)
     panel.name:SetScript('OnEnterPressed',function(self) self:ClearFocus(); save() end)

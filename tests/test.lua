@@ -682,6 +682,10 @@ function methods:SetPoint(point,relative,relativePoint,x,y)
 end
 function methods:GetPoint() return unpack(self.point or {'CENTER',UIParent,'CENTER',0,0}) end
 function methods:ClearAllPoints() self.point=nil end
+function methods:SetStatusBarTexture() end
+function methods:SetStatusBarColor() end
+function methods:SetMinMaxValues(_,max) self.max=max end
+function methods:SetValue(v) self.value=v end
 function methods:GetName() return self.name end
 function methods:SetTexture(value) self.texture=value end
 function methods:SetText(t) self.content=t; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
@@ -720,8 +724,18 @@ local cursorX,cursorY=0,0
 GetCursorPosition=function() return cursorX,cursorY end
 ReloadUI=noop
 load('UI');load('Core')
+-- A save runs a few steps per frame; play the frames until its progress bar goes away.
+function playFrames()
+    local busy=ForeverConfigWindow and ForeverConfigWindow.busy
+    local frames=0
+    while busy and busy.shown and busy.scripts.OnUpdate do busy.scripts.OnUpdate(busy,0.01); frames=frames+1 end
+    return frames
+end
 local function click(label)
-    for i=#objects,1,-1 do local w=objects[i]; if w.kind=='Button' and w.content==label and w.shown then w.scripts.OnClick(w);return end end
+    for i=#objects,1,-1 do local w=objects[i]; if w.kind=='Button' and w.content==label and w.shown then
+        w.scripts.OnClick(w); playFrames()
+        return
+    end end
     error('Missing button '..label)
 end
 function panelText()
@@ -864,6 +878,10 @@ test('GUI save: Enter saves, the list turns to the saved profile, overwrite name
     ForeverConfigWindow:Hide(); NS.OpenUI(); click('All')
     local box=ForeverConfigWindow.name
     box:SetText('Zed'); box.scripts.OnEnterPressed(box)
+    -- Nothing is stored until the steps have run; the cover and its bar are up meanwhile.
+    local busy=ForeverConfigWindow.busy
+    assert(busy.shown and not NS.db.profiles.Zed and busy.title.content=='Saving Zed' and busy.label.content:find('step 1 of',1,true))
+    assert(playFrames()>=2 and not busy.shown and busy.bar.max>=2,'without a clock one step runs per frame')
     assert(NS.db.profiles.Zed and ForeverConfigWindow.detailName:GetText()=='Zed')
     assert(ForeverConfigWindow.page:GetText():find('2 / 2',1,true),'the list shows the page with the saved profile')
     click('None'); click('Save current setup')
@@ -1107,5 +1125,29 @@ test('current profile: remembered per character, follows a rename, falls back wh
     NS.db.profiles.Raid=nil; assert(NS.DefaultProfileName()=='Newer')
     NS.db.ui.current={[1]='x',Someone={},Other='Fine'}; NS.Initialize(NS.db)
     assert(NS.db.ui.current.Other=='Fine' and NS.Count(NS.db.ui.current)==1,'stored names are sanitized')
+end)
+test('save in steps: progress, frame budget, combat stops it, name limit is rechecked',function()
+    reset(); NS.db.profiles={}; InCombatLockdown=function() return combat end
+    local job=NS.SaveJob('Steps',all)
+    assert(job.total>=6 and job.done==0 and job.label==NS.Labels.bindings and not NS.db.profiles.Steps)
+    local seen={}
+    while not job.step() do seen[job.label]=true; assert(not NS.db.profiles.Steps) end
+    assert(seen.Example and seen['Checking the size'] and job.done==job.total and NS.db.profiles.Steps==job.profile)
+    assert(job.step() and NS.Codec.Pack(job.profile),'a finished job stays finished and its profile can be exported')
+    equal(job.profile.data,NS.Capture('Steps',all).data)
+    -- Entering combat stops the save and stores nothing.
+    local stopped=NS.SaveJob('Fight',all); stopped.step(); combat=true
+    assert(not pcall(stopped.step),'A'); combat=false; assert(not NS.db.profiles.Fight)
+    assert(not pcall(NS.SaveJob,'Steps',all),'B'); assert(NS.SaveJob('Steps',all,true))
+    -- With a clock, several steps share one frame until the budget is spent.
+    ForeverConfigWindow:Hide(); NS.OpenUI()
+    local now=0; debugprofilestop=function() now=now+1; return now end
+    ForeverConfigWindow.name:SetText('Timed'); ForeverConfigWindow.name.scripts.OnEnterPressed(ForeverConfigWindow.name)
+    local frames=playFrames(); debugprofilestop=nil
+    assert(NS.db.profiles.Timed and frames>=1 and frames<NS.SaveJob('Other',all).total,'steps are batched per frame')
+    -- A failure while saving is reported and the cover goes away.
+    ForeverConfigWindow.name:SetText('Broken'); ForeverConfigWindow.name.scripts.OnEnterPressed(ForeverConfigWindow.name)
+    combat=true; playFrames(); combat=false
+    assert(not ForeverConfigWindow.busy.shown and not NS.db.profiles.Broken)
 end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')

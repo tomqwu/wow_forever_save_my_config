@@ -89,7 +89,11 @@ function C.Unpack(s)
     local result = read(0); assert(pos == #s+1, 'Trailing data.')
     return result
 end
-function C.Copy(v) return C.Unpack(C.Pack(v)) end
+-- Also returns how large the value is, so callers need not pack it again to find out.
+function C.Copy(v)
+    local s, nodes = C.Pack(v)
+    return C.Unpack(s), nodes, #s
+end
 function C.Checksum(s)
     local a,b = 1,0
     -- Adler-32's 5552-byte block size keeps intermediates precise and avoids

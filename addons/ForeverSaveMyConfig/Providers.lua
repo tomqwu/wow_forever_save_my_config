@@ -626,8 +626,10 @@ local function noteAddons(report, key, names)
     end
     if line then report[#report+1] = T(key,line) end
 end
-function P.addons.capture(_, report)
-    local data, unloaded, excluded = {}, {}, {}
+-- One step per saved variable, so a large save can be spread over many frames. sizes records
+-- how big each copied value is, keyed "addon\0name".
+function P.addons.captureSteps(report, sizes)
+    local data, unloaded, excluded, steps = {}, {}, {}, {}
     for addon, variables in pairs(NS.Registry) do
         if NS.AddonOff(addon) then excluded[#excluded+1] = addon
         elseif NS.Loaded(addon) then
@@ -635,33 +637,44 @@ function P.addons.capture(_, report)
             for name, scope in pairs(variables) do
                 if NS.SkipCache(addon, name) then skipped = skipped+1
                 else
-                    local ok, value = pcall(C.Copy, _G[name])
-                    if ok then entries[name] = { scope = scope, present = value ~= nil, value = value }
-                    else report[#report+1] = T('ADDON_VAR_SKIPPED',addon,name,tostring(value)) end
+                    steps[#steps+1] = {label = addon, fn = function()
+                        local ok, value, nodes, bytes = pcall(C.Copy, _G[name])
+                        if ok then
+                            entries[name] = { scope = scope, present = value ~= nil, value = value }
+                            sizes[addon..'\0'..name] = {nodes, bytes}
+                        else report[#report+1] = T('ADDON_VAR_SKIPPED',addon,name,tostring(value)) end
+                    end}
                 end
             end
             if skipped > 0 then report[#report+1] = T('CACHE_SKIPPED',addon,skipped) end
             data[addon] = { variables = entries }
         else unloaded[#unloaded+1] = addon end
     end
-    local _,unregistered=NS.AddonCoverage()
-    noteAddons(report, 'ADDONS_EXCLUDED', excluded)
-    noteAddons(report, 'ADDONS_UNLOADED', unloaded)
-    noteAddons(report, 'ADDONS_UNREGISTERED', unregistered)
-    return data
+    return steps, function()
+        local _,unregistered=NS.AddonCoverage()
+        noteAddons(report, 'ADDONS_EXCLUDED', excluded)
+        noteAddons(report, 'ADDONS_UNLOADED', unloaded)
+        noteAddons(report, 'ADDONS_UNREGISTERED', unregistered)
+        return data
+    end
+end
+function P.addons.capture(_, report)
+    local steps, finish = P.addons.captureSteps(report, {})
+    for _,step in ipairs(steps) do step.fn() end
+    return finish()
 end
 local function replace(target, source)
     -- Preserve nested table references held by AceDB and other loaded addons.
     for key in pairs(target) do if source[key] == nil then target[key] = nil end end
     for key, value in pairs(source) do
         if type(value) == 'table' and type(target[key]) == 'table' then replace(target[key], value)
-        else target[key] = C.Copy(value) end
+        else target[key] = (C.Copy(value)) end
     end
 end
 local function applyVariable(name, v)
     if v.present and type(v.value) == 'table' and type(_G[name]) == 'table' then replace(_G[name], v.value)
     else
-        _G[name] = v.present and C.Copy(v.value) or nil
+        _G[name] = v.present and (C.Copy(v.value)) or nil
         if v.present and v.value == false then _G[name] = false end
     end
 end
@@ -680,7 +693,7 @@ function P.addons.restore(data, report)
                 if NS.SkipCache(addon, name) then report[#report+1] = T('CACHE_NOT_RESTORED',addon,name)
                 elseif NS.Registry[addon] and NS.Registry[addon][name] == v.scope then
                     applyVariable(name, v)
-                    selected.variables[name] = C.Copy(v)
+                    selected.variables[name] = (C.Copy(v))
                 else report[#report+1] = T('ADDON_UNREGISTERED_SKIPPED',addon,name) end
             end
             applied[addon] = selected
