@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.2
+
+- The green status line now reads "Matches your current setup." The note "(addon data is not compared)" is gone: it read as if addon data was missing from the profile, which it is not. The status still leaves addon data out of the comparison, because addons rewrite their own data constantly; **Review & restore** shows how addon data differs.
+
 ## 0.26.1
 
 Fixes from a review of the step-by-step save and restore added in 0.23.0 and 0.24.0.
