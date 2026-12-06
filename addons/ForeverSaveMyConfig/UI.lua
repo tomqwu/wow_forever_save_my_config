@@ -306,6 +306,7 @@ end
 local function selectProfile(name)
     mode, selected, page = 'profiles', name, 1
     if not name then return end
+    NS.SetCurrentProfile(name)
     local names = {}; for key in pairs(NS.db.profiles) do names[#names+1] = key end; table.sort(names)
     for index,key in ipairs(names) do if key == name then page = math.ceil(index/ROWS); break end end
 end
@@ -481,7 +482,8 @@ local function buildList()
         row:SetScript('OnClick',function(self)
             selected = self.key
             -- Picking a profile points the name box at it, so saving updates that profile.
-            if mode=='profiles' and panel.name then panel.name:SetText(self.key) end
+            if mode=='profiles' then NS.SetCurrentProfile(self.key) end
+            if mode=='profiles' and panel.name then panel.name:SetText(self.key); panel.suggested = self.key end
             refresh()
         end)
         rows[i] = row
@@ -608,7 +610,7 @@ local function buildActions()
         -- The one-line box holds the current name; whatever it holds on confirm is the new one.
         showDialog(T('RENAME_TITLE',old),old,L.RENAME_ACTION,function(value)
             local renamed = NS.Rename(old,value); selectProfile(renamed.name)
-            panel.name:SetText(renamed.name)
+            panel.name:SetText(renamed.name); panel.suggested = renamed.name
             return T('RENAME_DONE',old,renamed.name)
         end,L.RENAME_HINT,true)
         dialog.input:SetFocus(); dialog.input:HighlightText()
@@ -637,9 +639,11 @@ local function buildFooter()
         NS.SetMinimapHidden(not self:GetChecked())
     end)
 end
--- Offer "Character - Spec" unless the player typed a name of their own.
+-- Offer the selected profile's name, so saving updates it, or "Character - Spec - Role" when there
+-- is none yet; never replace a name the player typed.
 local function suggestName()
     local name, typed = NS.SuggestedName(), panel.name:GetText()
+    if mode == 'profiles' and selected and NS.db.profiles[selected] then name = selected end
     if typed == panel.suggested or not typed:find('%S') then panel.name:SetText(name) end
     panel.suggested = name
 end

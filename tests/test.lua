@@ -768,7 +768,9 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     ForeverConfigWindow:ClearAllPoints();ForeverConfigWindow:SetPoint('TOPLEFT',UIParent,'TOPLEFT',123,-45)
     ForeverConfigWindow.scripts.OnDragStop(ForeverConfigWindow)
     assert(NS.db.ui.positions.main.x==123 and NS.db.ui.positions.main.y==-45)
-    assert(ForeverConfigWindow.name:GetText()=='Tester')
+    assert(ForeverConfigWindow.name:GetText()=='Default local','the name box follows the selected profile')
+    assert(NS.db.ui.current[NS.CurrentCharacter()]=='Default local')
+    ForeverConfigWindow.name:SetText('Tester')
     click('Save current setup'); assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester)
     local first=NS.db.profiles.Tester
     click('Save current setup'); assert(ForeverConfigDialog.shown and ForeverConfigDialog.title.content=='Overwrite profile')
@@ -869,7 +871,13 @@ test('GUI save: Enter saves, the list turns to the saved profile, overwrite name
     assert(ForeverConfigDialog.box:GetText():find(NS.Labels.cvars,1,true))
     click('Close'); click('All'); click('Save current setup')
     assert(not ForeverConfigDialog.box:GetText():find('will not contain',1,true)); click('Close')
-    box:SetText('  '); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Tester')
+    -- A blank box is refilled with the selected profile; the suggested name is for a character with none.
+    local chosen=NS.DefaultProfileName()
+    box:SetText('  '); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(chosen and box:GetText()==chosen)
+    do local kept=NS.db.profiles; NS.db.profiles={}
+        ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Tester')
+        NS.db.profiles=kept; ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()==chosen)
+    end
     box:SetText('Mine'); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Mine')
 end)
 test('rename keeps the saved data and never replaces another profile',function()
@@ -1085,5 +1093,19 @@ test('oversized addon data: the largest values are left out with a note instead 
     -- With no addon data to leave out, the limit still refuses the save.
     C.maxNodes=5; local refused=not pcall(NS.Capture,'None',{cvars=true}); C.maxNodes=limit; assert(refused)
     BigA=nil; BigB=nil
+end)
+test('current profile: remembered per character, follows a rename, falls back when deleted',function()
+    reset(); NS.db.profiles={}; NS.db.ui.current={}
+    local old=NS.Save('Older',{cvars=true}); old.created=100
+    local new=NS.Save('Newer',{cvars=true}); new.created=200
+    assert(NS.DefaultProfileName()=='Newer','with nothing remembered the newest profile is chosen')
+    NS.SetCurrentProfile('Older'); assert(NS.DefaultProfileName()=='Older')
+    NS.SetCurrentProfile('Missing'); assert(NS.DefaultProfileName()=='Older','an unknown name is not remembered')
+    NS.Rename('Older','Raid'); assert(NS.DefaultProfileName()=='Raid' and NS.db.ui.current[NS.CurrentCharacter()]=='Raid')
+    ForeverConfigWindow:Hide(); NS.LoadDefaultProfile(); NS.OpenUI()
+    assert(ForeverConfigWindow.detailName.content:find('Raid',1,true) and ForeverConfigWindow.name:GetText()=='Raid')
+    NS.db.profiles.Raid=nil; assert(NS.DefaultProfileName()=='Newer')
+    NS.db.ui.current={[1]='x',Someone={},Other='Fine'}; NS.Initialize(NS.db)
+    assert(NS.db.ui.current.Other=='Fine' and NS.Count(NS.db.ui.current)==1,'stored names are sanitized')
 end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')

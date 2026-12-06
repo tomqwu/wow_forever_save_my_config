@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0
+
+- **The window opens on your current profile.** The addon now remembers, per character, the profile you last picked, saved, renamed or imported. After a login or `/reload` the window selects that profile, whatever it is called. Before, it always picked the newest profile of the character.
+- **The name box follows it.** When a profile is selected, the name box shows that profile's name, so **Save current setup** updates it after you confirm. The suggested "Character - Spec - Role" name appears only when the character has no profile yet. A name you typed yourself is still left alone.
+- Renaming a profile keeps it as the current profile of every character that used it. If the remembered profile was deleted, the newest profile of the character is selected as before.
+- Tested with mocked client APIs only; not checked in the live game.
+
 ## 0.21.0
 
 - **Profile panel instead of a text box.** The middle of the window no longer scrolls. It is a fixed panel with one labelled cell per category: key bindings, macros, addon data, game settings, action bars, HUD layouts, chat windows, and what was left out. A category the profile does not hold is greyed as "not in this profile".

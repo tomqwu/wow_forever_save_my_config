@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.21.0'
+NS.Version = '0.22.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -162,6 +162,16 @@ function NS.Initialize(db)
         if type(db.ui.sections[key]) ~= 'boolean' then db.ui.sections[key] = true end
     end
     if type(db.ui.addonCaches) ~= 'boolean' then db.ui.addonCaches = false end
+    -- The profile each character last picked, saved, renamed or imported: character -> profile name.
+    local current, kept = {}, 0
+    if type(db.ui.current) == 'table' then
+        for character,name in pairs(db.ui.current) do
+            if kept < 200 and type(character) == 'string' and #character <= 128 and type(name) == 'string' and #name <= 80 then
+                current[character] = name; kept = kept+1
+            end
+        end
+    end
+    db.ui.current = current
     -- Addons unticked in Addon coverage: left out of saves and restores.
     local off = {}
     if type(db.ui.addonsOff) == 'table' then
@@ -273,6 +283,7 @@ function NS.Rename(old, new)
     NS.db.profiles[old] = nil
     profile.name = new
     NS.db.profiles[new] = profile
+    for character,name in pairs(NS.db.ui.current) do if name == old then NS.db.ui.current[character] = new end end
     return profile
 end
 function NS.Import(text, name)
@@ -347,9 +358,15 @@ function NS.SuggestedName()
     if role then return shortName(T('DEFAULT_NAME_ROLE', character, spec, role)) end
     return shortName(spec and T('DEFAULT_NAME', character, spec) or character)
 end
+function NS.SetCurrentProfile(name)
+    if NS.db and type(name) == 'string' and NS.db.profiles[name] then NS.db.ui.current[NS.CurrentCharacter()] = name end
+end
 function NS.DefaultProfileName()
     if not NS.db or type(NS.db.profiles)~='table' then return nil end
     local character,bestName,bestCreated=NS.CurrentCharacter(),nil,-1
+    -- The profile this character last worked with wins; otherwise its newest one.
+    local last = NS.db.ui and NS.db.ui.current and NS.db.ui.current[character]
+    if last and type(NS.db.profiles[last]) == 'table' then return last end
     for name,profile in pairs(NS.db.profiles) do
         if type(profile)=='table' and type(profile.source)=='table'
             and profile.source.character==character and type(profile.created)=='number'
