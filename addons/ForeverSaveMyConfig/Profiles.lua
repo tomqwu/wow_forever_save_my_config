@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.23.0'
+NS.Version = '0.24.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -668,7 +668,10 @@ local function pushRecovery(snapshot, keep)
     end
 end
 function NS.LatestRecovery() return NS.db and NS.db.recoveries[1] end
-function NS.Restore(profile, sections)
+-- A restore as a list of small steps, like NS.CaptureJob. job.step() returns true when job.report is
+-- ready. Nothing is written until the recovery snapshot is complete. Everything the game may block
+-- in combat is then written in a single step; only addon data, which is plain Lua, is spread out.
+function NS.RestoreJob(profile, sections)
     NS.OutOfCombat(); NS.Validate(profile)
     local original, unticked = profile
     profile, unticked = tickedAddons(profile)
@@ -695,71 +698,125 @@ function NS.Restore(profile, sections)
     end
     if preCount==0 then report[#report+1]=L.PRECHECK_OK
     elseif preCount>preLines then report[#report+1]=T('PRECHECK_MORE',preCount-preLines) end
-    local backup = NS.Capture(shortName(T('RECOVERY_NAME',profile.name)), selected, true, function(addon, name)
+    local backupJob = NS.CaptureJob(shortName(T('RECOVERY_NAME',profile.name)), selected, true, function(addon, name)
         local entry = selected.addons and profile.data.addons[addon]
         return entry and entry.variables[name] ~= nil
     end)
-    backup.recovery = true
-    -- Never overwrite addon data unless its current value was safely captured.
-    if selected.addons then
-        for addon,entry in pairs(profile.data.addons) do
-            if NS.Loaded(addon) and NS.Registry[addon] then
-                for name in pairs(entry.variables) do
-                    if NS.Registry[addon][name] and not NS.SkipCache(addon,name) then
-                        ensure(backup.data.addons[addon] and backup.data.addons[addon].variables[name], T('ERR_BACKUP',name))
+    local steps, backup = {}, nil
+    local processed,attempted,failed={},{},false
+    local function fail(key, result)
+        failed=true
+        report[#report+1] = T('FAILED',NS.Labels[key],tostring(result))
+        -- Undo every section already touched, newest first, from the recovery snapshot.
+        for i=#attempted,1,-1 do
+            local undo=attempted[i]
+            local rolled,err=pcall(P[undo].restore,backup.data[undo],{})
+            report[#report+1]=rolled and T('ROLLBACK_OK',NS.Labels[undo]) or T('ROLLBACK_FAILED',NS.Labels[undo],tostring(err))
+            processed[undo]=nil
+        end
+        report[#report+1] = L.STOPPED
+    end
+    for _ = 1,backupJob.total do
+        steps[#steps+1] = {label = function() return T('RESTORE_SNAPSHOT',backupJob.label) end, run = backupJob.step}
+    end
+    steps[#steps+1] = {label = L.RESTORE_APPLY, run = function()
+        NS.OutOfCombat()
+        backup = backupJob.profile
+        backup.recovery = true
+        -- Never overwrite addon data unless its current value was safely captured.
+        if selected.addons then
+            for addon,entry in pairs(profile.data.addons) do
+                if NS.Loaded(addon) and NS.Registry[addon] then
+                    for name in pairs(entry.variables) do
+                        if NS.Registry[addon][name] and not NS.SkipCache(addon,name) then
+                            ensure(backup.data.addons[addon] and backup.data.addons[addon].variables[name], T('ERR_BACKUP',name))
+                        end
                     end
                 end
             end
         end
-    end
-    pushRecovery(backup, original)
-    report[#report+1]=L.RECOVERY_SAVED
-    -- Macro IDs may reorder after edits: restore bars after macros, resolve by identity.
-    local processed,attempted,failed={},{},false
-    for _,key in ipairs(ORDER) do
-        if selected[key] then
-            attempted[#attempted+1]=key
-            local ok, result = pcall(P[key].restore, profile.data[key], report)
-            if ok then
-                processed[key]=true
-                if key == 'addons' then
-                    NS.pendingAddons = result
-                    NS.db.staged = {character = NS.CurrentCharacter(), created = time(), addons = result}
-                    report[#report+1] = L.ADDONS_APPLIED
-                end
-                report[#report+1] = T('PROCESSED',NS.Labels[key])
-            else
-                failed=true
-                report[#report+1] = T('FAILED',NS.Labels[key],tostring(result))
-                -- Undo every section already touched, newest first, from the recovery snapshot.
-                for i=#attempted,1,-1 do
-                    local undo=attempted[i]
-                    local rolled,err=pcall(P[undo].restore,backup.data[undo],{})
-                    report[#report+1]=rolled and T('ROLLBACK_OK',NS.Labels[undo]) or T('ROLLBACK_FAILED',NS.Labels[undo],tostring(err))
-                    processed[undo]=nil
-                end
-                report[#report+1] = L.STOPPED
-                break
+        pushRecovery(backup, original)
+        report[#report+1]=L.RECOVERY_SAVED
+        -- Macro IDs may reorder after edits: restore bars after macros, resolve by identity.
+        for _,key in ipairs(ORDER) do
+            if selected[key] and key ~= 'addons' and not failed then
+                attempted[#attempted+1]=key
+                local ok, result = pcall(P[key].restore, profile.data[key], report)
+                if ok then processed[key]=true; report[#report+1] = T('PROCESSED',NS.Labels[key])
+                else fail(key, result) end
             end
         end
+    end}
+    if selected.addons then
+        local key, notes, began = 'addons', {}, false
+        local function begin()
+            if began then return end
+            began = true; attempted[#attempted+1]=key
+            for _,line in ipairs(notes) do report[#report+1] = line end
+        end
+        local planned, addonSteps, finish = pcall(P.addons.restoreSteps, profile.data.addons, notes)
+        if not planned then
+            local err = addonSteps
+            steps[#steps+1] = {label = NS.Labels[key], run = function() if not failed then begin(); fail(key, err) end end}
+        else
+            for _,item in ipairs(addonSteps) do
+                steps[#steps+1] = {label = item.label, run = function()
+                    if failed then return end
+                    begin()
+                    local ok, err = pcall(item.fn)
+                    if not ok then fail(key, err) end
+                end}
+            end
+            steps[#steps+1] = {label = NS.Labels[key], run = function()
+                if failed then return end
+                begin()
+                local ok, result = pcall(finish)
+                if not ok then fail(key, result); return end
+                processed[key]=true
+                NS.pendingAddons = result
+                NS.db.staged = {character = NS.CurrentCharacter(), created = time(), addons = result}
+                report[#report+1] = L.ADDONS_APPLIED
+                report[#report+1] = T('PROCESSED',NS.Labels[key])
+            end}
+        end
     end
-    if failed then report[#report+1]=L.POSTCHECK_SKIPPED
-    else
-        local audit={count=0,lines={}}
-        for _,key in ipairs(ORDER) do
-            if processed[key] and P[key].verify then
+    local audit={count=0,lines={}}
+    for _,key in ipairs(ORDER) do
+        if selected[key] and P[key].verify then
+            steps[#steps+1] = {label = T('RESTORE_VERIFY',NS.Labels[key]), run = function()
+                if failed or not processed[key] then return end
                 local ok,err=pcall(P[key].verify,profile.data[key],audit)
                 if not ok then NS.AuditIssue(audit,T('VERIFY_ERROR',NS.Labels[key],tostring(err))) end
-            end
+            end}
         end
-        if audit.count==0 then report[#report+1]=L.POSTCHECK_OK
+    end
+    local job
+    steps[#steps+1] = {label = L.RESTORE_REPORT, run = function()
+        if failed then report[#report+1]=L.POSTCHECK_SKIPPED
+        elseif audit.count==0 then report[#report+1]=L.POSTCHECK_OK
         else
             report[#report+1]=T('POSTCHECK_FAILED',audit.count)
             for _,line in ipairs(audit.lines) do report[#report+1]=line end
             if audit.count>#audit.lines then report[#report+1]=T('POSTCHECK_MORE',audit.count-#audit.lines) end
         end
+        NS.db.lastReport = table.concat(report,'\n')
+        if NS.ChatRestoreReport then NS.ChatRestoreReport(NS.db.lastReport) end
+        job.report = NS.db.lastReport
+    end}
+    local function label(index) local value = steps[index].label; return type(value) == 'function' and value() or value end
+    job = {done = 0, total = #steps, label = label(1)}
+    function job.step()
+        if job.report then return true end
+        steps[job.done+1].run()
+        job.done = job.done+1
+        if job.done >= job.total then return true end
+        job.label = label(job.done+1)
+        return false
     end
-    NS.db.lastReport = table.concat(report,'\n')
-    if NS.ChatRestoreReport then NS.ChatRestoreReport(NS.db.lastReport) end
-    return NS.db.lastReport
+    return job
+end
+function NS.Restore(profile, sections)
+    local job = NS.RestoreJob(profile, sections)
+    while not job.step() do end
+    return job.report
 end

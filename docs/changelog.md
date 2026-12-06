@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0
+
+- **Restores run in steps too.** **Apply selected** now shows the same progress bar as a save: the recovery snapshot is taken step by step, then the settings are applied, then addon data is written one value at a time, then the result is checked section by section. The result report opens when it finishes.
+- **Order and safety are unchanged.** Nothing is written until the recovery snapshot is complete. Key bindings, macros, game settings, action bars, HUD layouts and chat windows are still written together in one step, because the game blocks some of them in combat and no frame may pass in between. Only addon data, which combat does not block, is spread over frames.
+- If combat starts while the recovery snapshot is being taken, the restore stops before anything is changed. If it starts later, addon data keeps being written; should an addon step then fail, undoing the combat-protected sections can fail until you leave combat, and the report says so.
+- A restore that cannot start (in combat, nothing ticked, a reload pending, an item on the cursor) still says why in the review window.
+- Tested with mocked client APIs only; not checked in the live game.
+
 ## 0.23.0
 
 - **Saving no longer freezes the game.** **Save current setup** now works in small steps, about 8 ms per frame, behind a progress bar that names the addon being copied. The window cannot be clicked until it finishes. If you enter combat mid-save, the save stops and nothing is stored.

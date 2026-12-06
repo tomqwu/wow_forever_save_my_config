@@ -684,22 +684,30 @@ function NS.ApplyAddonEntry(addon, entry)
         if NS.Registry[addon] and NS.Registry[addon][name] == v.scope then applyVariable(name, v) end
     end
 end
-function P.addons.restore(data, report)
-    local applied = {}
+-- One step per variable, so a large restore can be spread over many frames.
+function P.addons.restoreSteps(data, report)
+    local applied, steps = {}, {}
     for addon, entry in pairs(data) do
         if NS.Loaded(addon) then
             local selected = {variables = {}}
             for name, v in pairs(entry.variables) do
                 if NS.SkipCache(addon, name) then report[#report+1] = T('CACHE_NOT_RESTORED',addon,name)
                 elseif NS.Registry[addon] and NS.Registry[addon][name] == v.scope then
-                    applyVariable(name, v)
-                    selected.variables[name] = (C.Copy(v))
+                    steps[#steps+1] = {label = addon, fn = function()
+                        applyVariable(name, v)
+                        selected.variables[name] = (C.Copy(v))
+                    end}
                 else report[#report+1] = T('ADDON_UNREGISTERED_SKIPPED',addon,name) end
             end
             applied[addon] = selected
         else report[#report+1] = T('ADDON_UNLOADED_SKIPPED',addon) end
     end
-    return applied
+    return steps, function() return applied end
+end
+function P.addons.restore(data, report)
+    local steps, finish = P.addons.restoreSteps(data, report)
+    for _,step in ipairs(steps) do step.fn() end
+    return finish()
 end
 function P.addons.verify(data,audit)
     for addon,entry in pairs(data) do

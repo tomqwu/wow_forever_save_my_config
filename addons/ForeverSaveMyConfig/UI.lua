@@ -538,25 +538,6 @@ local function reloadNow()
     if InCombatLockdown and InCombatLockdown() then error(L.LEAVE_COMBAT_RELOAD,0) end
     ReloadUI()
 end
-local function review()
-    local p = current(); if not p then status(L.SELECT_PROFILE); return end
-    local function content()
-        local s,labels = sections(),{}
-        for _,key in ipairs(NS.Sections) do if s[key] and p.data[key] then labels[#labels+1] = '  '..NS.Labels[key] end end
-        if #labels == 0 then labels[1] = '  '..L.NOTHING_TICKED end
-        local parts = {L.REVIEW_STEPS,NS.Summary(p,true),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
-        if s.addons and p.data.addons then parts[#parts+1] = NS.IncludeCaches() and L.REVIEW_CACHES_IN or L.REVIEW_CACHES_OUT end
-        if p.source.character ~= NS.CurrentCharacter() then parts[#parts+1] = '\n'..L.DIFFERENT_CHARACTER end
-        return table.concat(parts,'\n')
-    end
-    showDialog(T('REVIEW_TITLE',p.name),content(),L.APPLY_SELECTED,function()
-        NS.Restore(p,sections()); if mode=='snapshots' then selected=1 end
-        -- Show what was applied or skipped straight away, with the reload one click away.
-        return L.RESTORE_DONE,function()
-            showDialog(T('RESULT_TITLE',p.name),NS.db.lastReport or L.NO_REPORT,L.RELOAD_NOW,reloadNow,L.RESULT_HINT)
-        end
-    end,L.REVIEW_HINT,false,{data=p.data,content=content})
-end
 -- Run a job a few steps per frame behind a progress bar, so a large save does not freeze the game.
 -- The cover takes the mouse, so nothing else in the window can be clicked meanwhile.
 local FRAME_BUDGET = 8 -- milliseconds of work per frame
@@ -585,13 +566,37 @@ local function runJob(job, title, finished)
             local ok,done = pcall(job.step)
             if not ok or done then
                 busy:SetScript('OnUpdate',nil); busy:Hide()
-                if ok then finished(job.profile) else status(tostring(done):gsub('^%S*%.lua:%d+:%s*','')) end
+                if ok then finished(job) else status(tostring(done):gsub('^%S*%.lua:%d+:%s*','')) end
                 return
             end
         until not start or debugprofilestop()-start >= FRAME_BUDGET
         show()
     end)
     busy:Show()
+end
+local function review()
+    local p = current(); if not p then status(L.SELECT_PROFILE); return end
+    local function content()
+        local s,labels = sections(),{}
+        for _,key in ipairs(NS.Sections) do if s[key] and p.data[key] then labels[#labels+1] = '  '..NS.Labels[key] end end
+        if #labels == 0 then labels[1] = '  '..L.NOTHING_TICKED end
+        local parts = {L.REVIEW_STEPS,NS.Summary(p,true),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
+        if s.addons and p.data.addons then parts[#parts+1] = NS.IncludeCaches() and L.REVIEW_CACHES_IN or L.REVIEW_CACHES_OUT end
+        if p.source.character ~= NS.CurrentCharacter() then parts[#parts+1] = '\n'..L.DIFFERENT_CHARACTER end
+        return table.concat(parts,'\n')
+    end
+    showDialog(T('REVIEW_TITLE',p.name),content(),L.APPLY_SELECTED,function()
+        -- A restore that cannot start says so here, in the dialog; once started it runs in steps.
+        local job = NS.RestoreJob(p,sections())
+        return nil,function()
+            runJob(job,T('RESTORING',p.name),function()
+                if mode=='snapshots' then selected=1 end
+                driftProfile = nil; refresh(); status(L.RESTORE_DONE)
+                -- Show what was applied or skipped straight away, with the reload one click away.
+                showDialog(T('RESULT_TITLE',p.name),NS.db.lastReport or L.NO_REPORT,L.RELOAD_NOW,reloadNow,L.RESULT_HINT)
+            end)
+        end
+    end,L.REVIEW_HINT,false,{data=p.data,content=content})
 end
 local function buildActions()
     text(body,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
@@ -602,7 +607,8 @@ local function buildActions()
         local function capture(overwrite)
             local ok,job = pcall(NS.SaveJob,name,sections(),overwrite)
             if not ok then status(tostring(job)); return end
-            runJob(job,T('SAVING',name),function(p)
+            runJob(job,T('SAVING',name),function(done)
+                local p = done.profile
                 selectProfile(p.name); driftProfile = nil; refresh(); status(T('SAVED',p.name))
             end)
         end

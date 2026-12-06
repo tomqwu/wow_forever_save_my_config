@@ -1150,4 +1150,29 @@ test('save in steps: progress, frame budget, combat stops it, name limit is rech
     combat=true; playFrames(); combat=false
     assert(not ForeverConfigWindow.busy.shown and not NS.db.profiles.Broken)
 end)
+test('restore in steps: nothing changes before the snapshot is complete, combat stops it cleanly',function()
+    reset(); InCombatLockdown=function() return combat end
+    NS.db.recoveries={}; NS.pendingAddons=nil; NS.db.staged=nil
+    cvars.autoLootDefault='1'; local p=NS.Capture('Steps',all)
+    cvars.autoLootDefault='0'; ExampleDB.nested.scale=7
+    local job=NS.RestoreJob(p,all)
+    assert(job.total>=8 and job.label:find('Recovery snapshot: ',1,true)==1)
+    -- Walk the snapshot steps: the live values stay as they are and no snapshot is listed yet.
+    while job.label~='Applying settings' do
+        assert(not job.step() and cvars.autoLootDefault=='0' and ExampleDB.nested.scale==7 and not NS.LatestRecovery())
+    end
+    assert(not job.step() and cvars.autoLootDefault=='1' and NS.LatestRecovery(),'settings are written in one step, after the snapshot')
+    assert(ExampleDB.nested.scale==7 and job.label=='Example','addon data follows, one value per step')
+    local seen={}
+    while not job.step() do seen[job.label]=true end
+    assert(ExampleDB.nested.scale==1.5 and seen['Writing the report'] and job.report==NS.db.lastReport and job.step())
+    assert(job.report:find('Post-check',1,true) or job.report:find(NS.L.POSTCHECK_OK,1,true))
+    assert(NS.LatestRecovery().data.addons.Example.variables.ExampleDB.value.nested.scale==7)
+    -- Combat during the snapshot stops the restore with nothing changed.
+    NS.pendingAddons=nil; NS.db.staged=nil; cvars.autoLootDefault='0'; local before=#NS.db.recoveries
+    local stopped=NS.RestoreJob(p,all); stopped.step(); combat=true
+    assert(not pcall(stopped.step)); combat=false
+    assert(cvars.autoLootDefault=='0' and #NS.db.recoveries==before and not NS.pendingAddons)
+    assert(NS.Restore(p,{cvars=true})==NS.db.lastReport and cvars.autoLootDefault=='1')
+end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')
