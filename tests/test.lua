@@ -375,6 +375,15 @@ test('macro capacity is checked before changes',function()
     local old=copy(macros); local report=NS.Restore(p,{macros=true})
     equal(old,macros); assert(report:find('Not enough free macro slots',1,true))
 end)
+test('a slot with an unusable spell, item or macro is noted instead of failing the save',function()
+    reset(); actions[5]={kind='spell',id=0}; actions[6]={kind='item'}; actions[7]={kind='spell',id='Fireball'}
+    macros[2]={name='NoIcon',body='/dance'}; actions[8]={kind='macro',id=2}
+    local p=NS.Save('Odd slots',{actions=true}); local notes=table.concat(p.warnings,'\n')
+    assert(p.data.actions[1].id==123 and not p.data.actions[5] and not p.data.actions[6] and not p.data.actions[7] and not p.data.actions[8])
+    assert(notes:find('Action slot 5 (spell 0) is not supported',1,true) and notes:find('Action slot 6 (item nil)',1,true)
+        and notes:find('Action slot 7 (spell Fireball)',1,true) and notes:find('Action slot 8 holds a macro that could not be identified',1,true))
+    NS.Restore(p,{actions=true}); assert(actions[5].id==0,'unsaved slots are left alone')
+end)
 test('action restore resolves macro identity, clears empty, skips missing spells',function()
     reset(); local p=NS.Capture('Test',all)
     macros[122]=macros[121]; macros[121]=nil

@@ -783,12 +783,19 @@ function P.actions.capture(_, report)
         for slot = range[1],range[2] do
             local kind, id, subType = read(slot)
             if not kind then data[slot] = { kind = 'empty' }
-            elseif kind == 'spell' or kind == 'item' then data[slot] = {kind = kind, id = id}
+            elseif kind == 'spell' or kind == 'item' then
+                -- Some slots report a spell or item with no usable id (0, nil or text). One such
+                -- slot must not make the whole save fail validation: note it and move on.
+                if type(id) == 'number' and id == math.floor(id) and id >= 1 and id <= 2147483647 then
+                    data[slot] = {kind = kind, id = id}
+                else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
             elseif kind == 'macro' then
                 local found = slotMacros(slot, id, subType)
                 local name, icon, body
                 if #found == 1 then name, icon, body = api('GetMacroInfo')(found[1]) end
-                if name then
+                local iconOK = (type(icon) == 'string' and #icon <= 512)
+                    or (type(icon) == 'number' and icon == math.floor(icon) and icon >= 1 and icon <= 2147483647)
+                if type(name) == 'string' and #name > 0 and #name <= 64 and iconOK and (body == nil or (type(body) == 'string' and #body <= 1024)) then
                     data[slot] = {kind = kind, macro = {name = name, icon = icon, body = body or '', character = found[1] > account}}
                 else report[#report+1] = T('ACTION_MACRO_UNKNOWN',slot) end
             else report[#report+1] = T('ACTION_UNSUPPORTED',slot,tostring(kind)) end

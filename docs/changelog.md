@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1
+
+- **Fixed "Invalid action ID" when saving.** If an action bar slot reported a spell or item without a usable id, the whole save was refused unless **Action bars** was unticked. Such a slot is now listed in the profile's notes and left unchanged on restore, and the rest of the profile is saved. A macro on a bar whose name, icon or text cannot be stored is handled the same way.
+- Which kind of slot reports such an id in the live game is not yet known; the note names the slot so it can be reported. Tested with mocked client APIs only.
+
 ## 0.15.0
 
 - **Chat windows.** A new section saves every chat window's name, font size, background colour and opacity, whether it is shown, locked, docked or click-through, its saved position and size, and which message types and channels it shows.
