@@ -16,6 +16,7 @@ events:RegisterEvent('PLAYER_LOGIN')
 events:RegisterEvent('PLAYER_LOGOUT')
 events:RegisterEvent('ADDONS_UNLOADING')
 local function persistAndFinishRestore(event)
+    if NS.FinishActiveJob then NS.FinishActiveJob() end
     -- Keep the declared global attached to the live database until the client serializes it.
     if NS.db then ForeverSaveMyConfigDB = NS.db end
     if NS.pendingAddons then

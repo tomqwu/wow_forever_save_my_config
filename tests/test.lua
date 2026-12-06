@@ -743,7 +743,7 @@ load('UI');load('Core')
 function playFrames()
     local busy=ForeverConfigWindow and ForeverConfigWindow.busy
     local frames=0
-    while busy and busy.shown and busy.scripts.OnUpdate do busy.scripts.OnUpdate(busy,0.01); frames=frames+1 end
+    while busy and busy.driver.scripts.OnUpdate do busy.driver.scripts.OnUpdate(busy.driver,0.01); frames=frames+1 end
     return frames
 end
 local function click(label)
@@ -1275,5 +1275,30 @@ test('pet autocast: saved with the pet spell, set back on restore, reported when
     assert(NS.Restore(p,{actions=true}):find('Pet bar slot 4: autocast could not be changed',1,true))
     p.data.actions.pet[1].auto=true; throws(function() NS.Validate(p) end); p.data.actions.pet[1].auto=nil
     p.data.actions.pet[4].auto='yes'; throws(function() NS.Validate(p) end)
+end)
+test('review fixes: one job at a time, hidden window keeps going, unload finishes a writing restore',function()
+    reset(); InCombatLockdown=function() return combat end
+    NS.db.profiles={}; NS.db.recoveries={}; NS.pendingAddons=nil; NS.db.staged=nil
+    assert(rawget(_G,'driftProfile')==nil,'no leaked global')
+    ForeverConfigWindow:Hide(); NS.OpenUI(); click('All')
+    local w=ForeverConfigWindow; local box=w.name
+    -- A second save while one is running is refused; the first still completes, window hidden or not.
+    box:SetText('First'); box.scripts.OnEnterPressed(box); assert(NS.activeJob and w.busy.shown)
+    local running=NS.activeJob
+    box:SetText('Second'); box.scripts.OnEnterPressed(box)
+    assert(NS.activeJob==running and w.status.content:find('Still working',1,true))
+    w:Hide(); assert(playFrames()>=1 and NS.db.profiles.First and not NS.db.profiles.Second and not NS.activeJob)
+    -- Unloading drops a job that has not written anything.
+    NS.OpenUI(); box:SetText('Dropped'); box.scripts.OnEnterPressed(box); assert(NS.activeJob)
+    NS.FinishActiveJob(); assert(not NS.activeJob and not NS.db.profiles.Dropped)
+    assert(playFrames()>=1 and not w.busy.shown and not NS.db.profiles.Dropped,'the dropped job does not resume')
+    -- Unloading in the middle of a restore finishes it, so addon data is staged and complete.
+    local p=NS.db.profiles.First; cvars.autoLootDefault='0'; ExampleDB.nested.scale=7
+    local job=NS.RestoreJob(p,{cvars=true,addons=true}); NS.activeJob=job
+    while not job.writing do assert(not job.step()) end
+    assert(cvars.autoLootDefault=='1' and ExampleDB.nested.scale==7 and not NS.pendingAddons)
+    for _,o in ipairs(objects) do if o.scripts.OnEvent then o.scripts.OnEvent(o,'ADDONS_UNLOADING') end end
+    assert(ExampleDB.nested.scale==1.5 and NS.pendingAddons and NS.db.staged and job.report and not NS.activeJob)
+    NS.pendingAddons=nil; NS.db.staged=nil
 end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')

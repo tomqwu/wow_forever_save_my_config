@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.1
+
+Fixes from a review of the step-by-step save and restore added in 0.23.0 and 0.24.0.
+
+- **A reload in the middle of a restore no longer leaves addon data half written.** If the interface reloads or you log out while a restore is writing addon data, the remaining steps are finished at once before the data is saved. A restore or save that has not written anything yet is dropped.
+- **Closing the window no longer pauses a save or restore.** The steps used to stop while the window was hidden and continue when it was opened again. They now keep running.
+- **Only one save or restore runs at a time.** Pressing Enter in the name box while the progress bar was up could start a second save and abandon the first one halfway. The second one is now refused with a message.
+- **The status line refreshes after overwrite, rename and delete.** The dialog cleared a misplaced global variable instead of the cached comparison, so the status could be stale, and the addon leaked a global named `driftProfile`.
+- Tested with mocked client APIs only; not checked in the live game.
+
 ## 0.26.0
 
 - **Addons on / off.** A new section saves which installed addons are switched on for the character. Restoring switches addons on or off to match, for this character only, and takes effect after **Reload UI**. Addons in the profile that are not installed are skipped and counted in the report; addons installed since the save are left alone. This addon never switches itself off.

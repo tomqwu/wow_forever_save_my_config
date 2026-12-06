@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.26.0'
+NS.Version = '0.26.1'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat', 'addonlist', 'talents'}
 local L,T=NS.L,NS.Text
 NS.Labels = {}
@@ -774,7 +774,7 @@ function NS.RestoreJob(profile, sections)
         local entry = selected.addons and profile.data.addons[addon]
         return entry and entry.variables[name] ~= nil
     end)
-    local steps, backup = {}, nil
+    local steps, backup, job = {}, nil, nil
     local processed,attempted,failed={},{},false
     local function fail(key, result)
         failed=true
@@ -808,6 +808,7 @@ function NS.RestoreJob(profile, sections)
             end
         end
         pushRecovery(backup, original)
+        job.writing = true -- From here on the restore must run to its end, even if the interface unloads.
         report[#report+1]=L.RECOVERY_SAVED
         -- Macro IDs may reorder after edits: restore bars after macros, resolve by identity.
         for _,key in ipairs(ORDER) do
@@ -862,7 +863,6 @@ function NS.RestoreJob(profile, sections)
             end}
         end
     end
-    local job
     steps[#steps+1] = {label = L.RESTORE_REPORT, run = function()
         if failed then report[#report+1]=L.POSTCHECK_SKIPPED
         elseif audit.count==0 then report[#report+1]=L.POSTCHECK_OK

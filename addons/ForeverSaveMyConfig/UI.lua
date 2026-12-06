@@ -176,6 +176,8 @@ local function sections()
 end
 local function status(value) panel.status:SetText(value); NS.Say(value) end
 local refresh, describe, checkbox
+-- Declared here because the dialog below clears it: declared later, that write would be a global.
+local driftProfile, driftText, driftAlert
 local function showDialog(title, content, actionLabel, action, hint, single, pick)
     if not dialog then
         dialog = window('ForeverConfigDialog',840,566,panel,'dialog')
@@ -243,7 +245,6 @@ function describe(p)
 end
 -- The comparison is cached per profile table; anything that may change the live setup clears it.
 local ALERT = '|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16|t'
-local driftProfile, driftText, driftAlert
 local function driftOf(p)
     if mode ~= 'profiles' then return nil end
     if driftProfile ~= p then
@@ -553,9 +554,13 @@ end
 -- The cover takes the mouse, so nothing else in the window can be clicked meanwhile.
 local FRAME_BUDGET = 8 -- milliseconds of work per frame
 local function runJob(job, title, finished)
+    -- One job at a time: a second one would abandon the first halfway.
+    if NS.activeJob then status(L.BUSY); return end
     local busy = panel.busy
     if not busy then
         busy = CreateFrame('Frame',nil,panel); panel.busy = busy
+        -- The steps are driven by a frame of its own, so closing the window does not pause a restore.
+        busy.driver = CreateFrame('Frame')
         busy:SetAllPoints(panel); busy:SetFrameLevel(panel:GetFrameLevel()+15); busy:EnableMouse(true)
         fill(busy,{0,0,0,0.78})
         local box = card(busy,290,-300,400,96)
@@ -571,12 +576,14 @@ local function runJob(job, title, finished)
         busy.label:SetText(T('SAVE_STEP',job.label,math.min(job.done+1,job.total),job.total))
     end
     busy.title:SetText(title); show()
-    busy:SetScript('OnUpdate',function()
+    NS.activeJob = job
+    busy.driver:SetScript('OnUpdate',function()
+        if NS.activeJob ~= job then busy.driver:SetScript('OnUpdate',nil); busy:Hide(); return end
         local start = debugprofilestop and debugprofilestop()
         repeat
             local ok,done = pcall(job.step)
             if not ok or done then
-                busy:SetScript('OnUpdate',nil); busy:Hide()
+                busy.driver:SetScript('OnUpdate',nil); busy:Hide(); NS.activeJob = nil
                 if ok then finished(job) else status(tostring(done):gsub('^%S*%.lua:%d+:%s*','')) end
                 return
             end
@@ -584,6 +591,18 @@ local function runJob(job, title, finished)
         show()
     end)
     busy:Show()
+end
+-- Called when the interface is about to unload (reload or logout). A restore that has started
+-- writing is finished at once, so addon data is never saved half restored; anything that has not
+-- written yet is dropped.
+function NS.FinishActiveJob()
+    local job = NS.activeJob
+    NS.activeJob = nil
+    if not job or not job.writing then return end
+    for _ = 1,job.total do
+        local ok,done = pcall(job.step)
+        if not ok or done then break end
+    end
 end
 local function review()
     local p = current(); if not p then status(L.SELECT_PROFILE); return end
