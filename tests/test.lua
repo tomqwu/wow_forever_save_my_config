@@ -638,6 +638,12 @@ test('GUI: rename dialog renames the selected profile, quick start opens, snapsh
     ForeverConfigDialog.input:SetText('Renamed in GUI'); ForeverConfigDialog.input.scripts.OnEnterPressed(ForeverConfigDialog.input)
     assert(not ForeverConfigDialog.shown and NS.db.profiles['Renamed in GUI'] and not NS.db.profiles[old])
     assert(ForeverConfigWindow.detailName:GetText()=='Renamed in GUI')
+    assert(ForeverConfigWindow.name:GetText()=='Renamed in GUI','the name box follows the rename')
+    click('Save current setup'); assert(ForeverConfigDialog.title.content=='Overwrite profile'); click('Close')
+    for _,w in ipairs(objects) do
+        if w.kind=='Button' and w.shown and w.key==other then w.scripts.OnClick(w) end
+    end
+    assert(ForeverConfigWindow.detailName:GetText()==other and ForeverConfigWindow.name:GetText()==other,'clicking a profile fills the name box')
     click('Quick start'); assert(ForeverConfigDialog.shown and ForeverConfigDialog.box:GetText():find('SAVE YOUR SETUP',1,true))
     click('Close'); click('Snapshots'); click('Rename')
     assert(not ForeverConfigDialog.shown and ForeverConfigWindow.status:GetText():find('Snapshots cannot be renamed',1,true))

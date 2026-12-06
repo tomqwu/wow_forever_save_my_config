@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.2
+
+- **The name box follows your profile.** After a rename the name box holds the new name, and clicking a profile in the list puts its name there. **Save current setup** then updates that profile, after the usual overwrite confirmation. Opening the window still suggests "Character - Talent spec".
+- Tested with mocked client APIs only.
+
 ## 0.13.1
 
 - **Rename has its own name box.** Rename used the large multi-line text box, where pressing Enter added a line break and the name was then refused. It now shows a one-line box holding the current name; press Enter or click **Rename profile** to confirm, Escape to cancel.

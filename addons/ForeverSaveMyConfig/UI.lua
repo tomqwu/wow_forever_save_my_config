@@ -331,7 +331,12 @@ local function buildList()
         row.crest = row:CreateTexture(nil,'ARTWORK'); row.crest:SetSize(36,36); row.crest:SetPoint('LEFT',8,0)
         row.name = text(row,'',52,-7,'GameFontHighlight'); row.name:SetWidth(224); row.name:SetWordWrap(false)
         row.sub = text(row,'',52,-25,'GameFontHighlightSmall',MUTED); row.sub:SetWidth(224); row.sub:SetWordWrap(false)
-        row:SetScript('OnClick',function(self) selected = self.key; refresh() end)
+        row:SetScript('OnClick',function(self)
+            selected = self.key
+            -- Picking a profile points the name box at it, so saving updates that profile.
+            if mode=='profiles' and panel.name then panel.name:SetText(self.key) end
+            refresh()
+        end)
         rows[i] = row
     end
     panel.empty = text(list,'',16,-58,'GameFontHighlightSmall',MUTED); panel.empty:SetWidth(268)
@@ -444,6 +449,7 @@ local function buildActions()
         -- The one-line box holds the current name; whatever it holds on confirm is the new one.
         showDialog(T('RENAME_TITLE',old),old,L.RENAME_ACTION,function(value)
             local renamed = NS.Rename(old,value); selectProfile(renamed.name)
+            panel.name:SetText(renamed.name)
             return T('RENAME_DONE',old,renamed.name)
         end,L.RENAME_HINT,true)
         dialog.input:SetFocus(); dialog.input:HighlightText()
