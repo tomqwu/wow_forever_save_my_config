@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+- **Language button.** A **Language** button in the window header switches the addon between Auto (the game's language), English, Simplified Chinese and Traditional Chinese. Click it to step through the choices, then click **Reload UI**: the new language applies after the reload. The choice is saved with your profiles and shared by all characters.
+- Notes and restore reports already stored in a profile keep the language they were written in.
+- Whether an English client draws the Chinese text depends on the client's fonts; this has not been checked in the live game. Tested with mocked client APIs only.
+
 ## 0.24.0
 
 - **Restores run in steps too.** **Apply selected** now shows the same progress bar as a save: the recovery snapshot is taken step by step, then the settings are applied, then addon data is written one value at a time, then the result is checked section by section. The result report opens when it finishes.

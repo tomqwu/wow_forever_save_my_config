@@ -1,10 +1,15 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.24.0'
+NS.Version = '0.25.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
-NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
-    cvars=L.SECTION_CVARS,actions=L.SECTION_ACTIONS,editmode=L.SECTION_EDITMODE,chat=L.SECTION_CHAT}
+NS.Labels = {}
+-- Refilled in place when the language changes, so tables that hold NS.Labels stay valid.
+function NS.RefreshLabels()
+    for key,name in pairs({bindings='BINDINGS',macros='MACROS',addons='ADDONS',cvars='CVARS',actions='ACTIONS',
+        editmode='EDITMODE',chat='CHAT'}) do NS.Labels[key] = L['SECTION_'..name] end
+end
+NS.RefreshLabels()
 local function str(v, max) return type(v) == 'string' and #v <= max end
 local function safeText(v, max) return str(v,max) and not v:find('[%c|]') end
 local function integer(v, low, high) return type(v) == 'number' and v == math.floor(v) and v >= low and v <= high end
@@ -162,6 +167,9 @@ function NS.Initialize(db)
         if type(db.ui.sections[key]) ~= 'boolean' then db.ui.sections[key] = true end
     end
     if type(db.ui.addonCaches) ~= 'boolean' then db.ui.addonCaches = false end
+    -- The player's language for this addon; anything else means the game's language.
+    if not (type(db.ui.language) == 'string' and NS.LanguageNames[db.ui.language]) then db.ui.language = nil end
+    NS.SetLanguage(db.ui.language)
     -- The profile each character last picked, saved, renamed or imported: character -> profile name.
     local current, kept = {}, 0
     if type(db.ui.current) == 'table' then

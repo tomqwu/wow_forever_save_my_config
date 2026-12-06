@@ -239,6 +239,8 @@ local enUS = {
     QS_MORE = 'All details', QS_CLOSE = 'Got it',
     SAVING = 'Saving %s', SAVE_STEP = '%s (step %d of %d)', SAVE_FINISH = 'Checking the size',
     RESTORING = 'Restoring %s', RESTORE_SNAPSHOT = 'Recovery snapshot: %s', RESTORE_APPLY = 'Applying settings', RESTORE_VERIFY = 'Checking: %s', RESTORE_REPORT = 'Writing the report',
+    LANGUAGE = 'Language: %s', LANGUAGE_AUTO = 'Auto', LANGUAGE_SET = 'Language set to %s. Click Reload UI to apply it.',
+    TIP_LANGUAGE = 'Switches this addon between the game language, English, Simplified Chinese and Traditional Chinese. Takes effect after Reload UI.',
     DRIFT_NONE = 'Matches your current setup (addon data is not compared).',
     DRIFT_SMALL = '%d setting(s) changed since this save and are not backed up. Click Save current setup to update it.',
     DRIFT_LARGE = '%d settings differ. Another profile may be applied to this character. Click Review & restore to compare.',
@@ -500,6 +502,8 @@ local zhCN = {
     QS_MORE = '全部说明', QS_CLOSE = '知道了',
     SAVING = '正在保存 %s', SAVE_STEP = '%s（第 %d 步，共 %d 步）', SAVE_FINISH = '检查大小',
     RESTORING = '正在恢复 %s', RESTORE_SNAPSHOT = '恢复快照：%s', RESTORE_APPLY = '正在应用设置', RESTORE_VERIFY = '正在检查：%s', RESTORE_REPORT = '正在生成报告',
+    LANGUAGE = '语言：%s', LANGUAGE_AUTO = '自动', LANGUAGE_SET = '语言已设为 %s。点击“重载界面”生效。',
+    TIP_LANGUAGE = '在游戏语言、英文、简体中文和繁体中文之间切换本插件的语言。重载界面后生效。',
     DRIFT_NONE = '与当前设置一致（不比较插件数据）。',
     DRIFT_SMALL = '保存后有 %d 项设置已更改，尚未备份。点击“保存当前设置”更新。',
     DRIFT_LARGE = '有 %d 项设置不同，可能有其他配置被应用到了这个角色。点击“检查并恢复”对比。',
@@ -761,6 +765,8 @@ local zhTW = {
     QS_MORE = '全部說明', QS_CLOSE = '知道了',
     SAVING = '正在儲存 %s', SAVE_STEP = '%s（第 %d 步，共 %d 步）', SAVE_FINISH = '檢查大小',
     RESTORING = '正在復原 %s', RESTORE_SNAPSHOT = '復原快照：%s', RESTORE_APPLY = '正在套用設定', RESTORE_VERIFY = '正在檢查：%s', RESTORE_REPORT = '正在產生報告',
+    LANGUAGE = '語言：%s', LANGUAGE_AUTO = '自動', LANGUAGE_SET = '語言已設為 %s。點擊「重新載入介面」生效。',
+    TIP_LANGUAGE = '在遊戲語言、英文、簡體中文和繁體中文之間切換本插件的語言。重新載入介面後生效。',
     DRIFT_NONE = '與目前設定一致（不比較插件資料）。',
     DRIFT_SMALL = '儲存後有 %d 項設定已變更，尚未備份。點擊「儲存目前設定」更新。',
     DRIFT_LARGE = '有 %d 項設定不同，可能有其他設定檔被套用到了這個角色。點擊「檢查並復原」對比。',
@@ -803,7 +809,22 @@ local locales = {enUS=enUS,enGB=enUS,zhCN=zhCN,zhTW=zhTW}
 local locale = GetLocale and GetLocale() or 'enUS'
 local selected = locales[locale] or enUS
 NS.Locale,NS.Locales=locale,locales
-NS.L=selected==enUS and enUS or setmetatable(selected,{__index=enUS})
+-- NS.L reads through to the active language, so the player's choice (stored in the saved data,
+-- which loads after this file) can replace the client's language without touching the other files.
+NS.L=setmetatable({},{__index=function(_,key)
+    local value=selected[key]
+    if value==nil then value=enUS[key] end
+    return value
+end})
+NS.LanguageOrder={'auto','enUS','zhCN','zhTW'}
+NS.LanguageNames={enUS='English',zhCN='简体中文',zhTW='繁體中文'}
+NS.Language='auto'
+function NS.SetLanguage(code)
+    local chosen=type(code)=='string' and NS.LanguageNames[code] and locales[code]
+    selected=chosen or locales[locale] or enUS
+    NS.Language=chosen and code or 'auto'
+    if NS.RefreshLabels then NS.RefreshLabels() end
+end
 function NS.Text(key,...)
     local value=NS.L[key] or key
     if select('#',...)>0 then return string.format(value,...) end

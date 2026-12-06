@@ -441,6 +441,17 @@ local function buildHeader()
     local who = NS.CurrentCharacter()
     text(panel,T('HEADER_SUBTITLE',who,NS.Version),112,-62,'GameFontHighlightSmall',MUTED)
     tip(button(panel,L.QUICK_START,584,-22,128,function() showGuide() end),L.QUICK_START_HINT)
+    -- The window keeps its current language until the reload; the button shows the new choice.
+    local function languageName(code) return NS.LanguageNames[code] or L.LANGUAGE_AUTO end
+    panel.language = button(panel,T('LANGUAGE',languageName(NS.db.ui.language)),426,-22,150,function(self)
+        local order,current = NS.LanguageOrder,NS.db.ui.language or 'auto'
+        local nextCode = order[1]
+        for index,code in ipairs(order) do if code == current then nextCode = order[index % #order + 1] end end
+        NS.db.ui.language = nextCode ~= 'auto' and nextCode or nil
+        self:SetText(T('LANGUAGE',languageName(nextCode)))
+        status(T('LANGUAGE_SET',languageName(nextCode)))
+    end)
+    tip(panel.language,L.TIP_LANGUAGE)
     button(panel,L.RESET_LAYOUT,722,-22,128,function()
         NS.db.ui.positions={}
         restorePosition(panel)
