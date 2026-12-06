@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0
+
+- **Every action bar slot type.** Besides spells, items and macros, the **Action bars** section now saves and places mounts (including the random favourite mount), companion pets, flyouts, equipment sets and outfits. These were previously listed as "not supported" and left alone.
+- **How each is placed.** Mounts come from the mount journal, or through the mount's spell when the journal's filters hide it. Pets are matched by their pet ID, equipment sets by name, flyouts through the spellbook, and outfits by ID and then by name. Something the character does not have is reported and the slot keeps what it had.
+- **Pet action bar.** With a pet out, the pet bar's commands and spells are saved. On restore an action already on the bar is moved instead of duplicated, a missing one is taken from the pet's spellbook, and slots saved as empty are cleared. A slot holding a command is never emptied to make room, and nothing is changed when no pet is out. Autocast states are not saved.
+- **One-button rotation slot.** It is saved as the spell it stands for.
+- A client without the journal or spellbook function for a slot type reports that slot and carries on.
+- Tested with mocked client APIs only; none of the new slot types or the pet bar has been checked in the live game. Profiles using them cannot be imported by older versions.
+
 ## 0.15.1
 
 - **Fixed "Invalid action ID" when saving.** If an action bar slot reported a spell or item without a usable id, the whole save was refused unless **Action bars** was unticked. Such a slot is now listed in the profile's notes and left unchanged on restore, and the rest of the profile is saved. A macro on a bar whose name, icon or text cannot be stored is handled the same way.

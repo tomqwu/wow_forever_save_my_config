@@ -104,10 +104,44 @@ PickupItem = function(id) if id ~= 999 then cursor={kind='item',id=id} end end
 C_Spell = {PickupSpell = function(id) if id ~= 999 then cursor={kind='spell',id=id} end end}
 PickupMacro = function(id) cursor={kind='macro',id=id} end
 PlaceAction = function(slot) local prev=actions[slot]; actions[slot]=cursor; cursor=prev end
+-- Journals, spellbook and pet bar, enough to pick each slot type up the way the client does.
+Enum=Enum or {}
+Enum.SpellBookSpellBank={Player=0,Pet=1}; Enum.SpellBookItemType={Spell=1,Flyout=4,PetAction=6}
+local mountList={{id=77,collected=true},{id=88,collected=false}}
+local mountSpells={[77]={7700,true},[88]={8800,false},[99]={9900,true}}
+C_MountJournal={GetNumDisplayedMounts=function() return #mountList end,
+    GetDisplayedMountInfo=function(i) local m=mountList[i]; return 'Mount',mountSpells[m.id][1],1,false,true,0,false,false,nil,false,m.collected,m.id end,
+    GetMountInfoByID=function(id) local m=mountSpells[id]; if m then return 'Mount',m[1],1,false,true,0,false,false,nil,false,m[2],id end end,
+    Pickup=function(i) if i==0 then cursor={kind='summonmount',id=268435455} elseif mountList[i] then cursor={kind='summonmount',id=mountList[i].id} end end}
+C_PetJournal={PickupPet=function(guid) if guid=='BattlePet-0-1' then cursor={kind='summonpet',id=guid} end end}
+C_EquipmentSet={GetEquipmentSetID=function(name) return name=='Tank' and 3 or nil end,
+    PickupEquipmentSet=function(id) if id==3 then cursor={kind='equipmentset',id='Tank'} end end}
+local petBar,petSpells,petOut
+local function petDefaults()
+    petBar={[1]={token='PET_ACTION_ATTACK'},[2]={token='PET_ACTION_FOLLOW'},[4]={spell=100},[5]={spell=200}}
+    petSpells={[100]=true,[200]=true,[300]=true}; petOut=true
+end
+petDefaults(); NUM_PET_ACTION_SLOTS=10; PET_ACTION_ATTACK='Attack'; PET_ACTION_FOLLOW='Follow'; PET_ACTION_WAIT='Stay'
+PetHasActionBar=function() return petOut end
+GetPetActionInfo=function(slot) local a=petBar[slot]; if a then return a.token or 'Spell',nil,a.token~=nil,nil,nil,nil,a.spell end end
+PickupPetAction=function(slot)
+    local held=cursor and cursor.pet; local prev=petBar[slot]
+    petBar[slot]=held; cursor=prev and {kind='petaction',pet=prev} or nil
+end
+PickupPetSpell=function(id) if petSpells[id] then cursor={kind='petaction',pet={spell=id}} end end
+C_SpellBook={GetNumSpellBookSkillLines=function() return 1 end,
+    GetSpellBookSkillLineInfo=function() return {numSpellBookItems=2,itemIndexOffset=0} end,
+    GetSpellBookItemType=function(i) if i==2 then return Enum.SpellBookItemType.Flyout,55 end; return Enum.SpellBookItemType.Spell,1 end,
+    HasPetSpells=function() return 2 end,
+    GetSpellBookItemInfo=function(i,bank) if bank==Enum.SpellBookSpellBank.Pet and i==2 then return {itemType=Enum.SpellBookItemType.PetAction,name='Stay'} end; return {itemType=Enum.SpellBookItemType.Spell,name='x'} end,
+    PickupSpellBookItem=function(i,bank)
+        if bank==Enum.SpellBookSpellBank.Pet then if i==2 then cursor={kind='petaction',pet={token='PET_ACTION_WAIT'}} end
+        elseif i==2 then cursor={kind='flyout',id=55} end
+    end}
 load('Providers'); load('Profiles')
 local all = {bindings=true,macros=true,addons=true,cvars=true,actions=true}
 local function reset()
-    combat=false; active=1; loaded=1; chatDefaults(); unjoined={}
+    combat=false; active=1; loaded=1; chatDefaults(); unjoined={}; petDefaults()
     loadedAddons={Example=true}
     sets = {{SPACE='JUMP',A='JUMP',B='JUMP',W='MOVEFORWARD',F='SPELL Aimed Shot',G='CLICK TestButton:LeftButton'},{X='JUMP'}}
     live=copy(sets[1]); failBinding=nil
@@ -383,6 +417,60 @@ test('a slot with an unusable spell, item or macro is noted instead of failing t
     assert(notes:find('Action slot 5 (spell 0) is not supported',1,true) and notes:find('Action slot 6 (item nil)',1,true)
         and notes:find('Action slot 7 (spell Fireball)',1,true) and notes:find('Action slot 8 holds a macro that could not be identified',1,true))
     NS.Restore(p,{actions=true}); assert(actions[5].id==0,'unsaved slots are left alone')
+end)
+test('mounts, pets, flyouts, equipment sets and companions on action bars are saved and placed',function()
+    reset()
+    local pick=C_Spell.PickupSpell
+    C_Spell.PickupSpell=function(id) if id==6001 then cursor={kind='companion',id=id} else pick(id) end end
+    local placed={[10]={kind='summonmount',id=77},[11]={kind='summonmount',id=268435455},[12]={kind='summonpet',id='BattlePet-0-1'},
+        [13]={kind='equipmentset',id='Tank'},[14]={kind='flyout',id=55},[15]={kind='companion',id=6001},
+        [16]={kind='summonmount',id=99},[17]={kind='summonmount',id=88},[18]={kind='petaction',id=1},[19]={kind='summonpet',id='a|b'}}
+    for slot,action in pairs(placed) do actions[slot]=action end
+    local p=NS.Save('Slots',{actions=true}); local d,notes=p.data.actions,table.concat(p.warnings,'\n')
+    assert(d[10].kind=='summonmount' and d[10].id==77 and d[11].id==268435455 and d[12].guid=='BattlePet-0-1')
+    assert(d[13].name=='Tank' and d[14].kind=='flyout' and d[14].id==55 and d[15].kind=='companion' and d[16].id==99)
+    assert(not d[18] and not d[19] and notes:find('Action slot 18 (petaction) is not supported',1,true)
+        and notes:find('Action slot 19 (summonpet',1,true) and not notes:find('|',1,true))
+    NS.Export(NS.Import(NS.Export(p)))
+    assert(NS.PreviewText(p,{actions=true})==NS.L.PREVIEW_SAME)
+    for slot=10,17 do actions[slot]=nil end
+    local report=NS.Restore(p,{actions=true})
+    for slot=10,15 do assert(actions[slot].kind==placed[slot].kind and actions[slot].id==placed[slot].id,slot) end
+    assert(actions[16].kind=='spell' and actions[16].id==9900,'a mount the journal list hides is placed through its spell')
+    assert(not report:find('Action slot 16',1,true) and actions[17]==nil
+        and report:find('Action slot 17: ',1,true) and report:find('Not available on this character; original slot preserved.',1,true))
+    local journal=C_PetJournal; C_PetJournal=nil; actions[12]=nil
+    assert(NS.Restore(p,{actions=true}):find('This client cannot place summonpet actions.',1,true))
+    C_PetJournal=journal; C_Spell.PickupSpell=pick
+    for _,bad in ipairs({function(a) a[10]={kind='petaction',id=1} end,function(a) a[12].guid='a|b' end,
+        function(a) a[13].name='' end,function(a) a[14].id=0 end,function(a) a[10]={kind='outfit',id=4,name=5} end}) do
+        local broken=copy(p); bad(broken.data.actions); throws(function() NS.Validate(broken) end)
+    end
+    local outfit=copy(p); outfit.data.actions[10]={kind='outfit',id=4,name='Raid look'}; NS.Validate(outfit)
+end)
+test('pet action bar: saved with a pet out, moved rather than duplicated, cleared and refilled',function()
+    reset(); local p=NS.Save('Pet',{actions=true}); local pet=p.data.actions.pet
+    assert(#pet==10 and pet[1].token=='PET_ACTION_ATTACK' and pet[3].empty and pet[4].spell==100 and pet[5].spell==200)
+    assert(NS.Summary(p):find('Pet bar: 10 slots',1,true) and NS.Summary(p):find('Action bars: 156 slots',1,true))
+    assert(NS.PreviewText(p,{actions=true})==NS.L.PREVIEW_SAME)
+    petBar={[1]={token='PET_ACTION_ATTACK'},[2]={token='PET_ACTION_FOLLOW'},[4]={spell=200},[5]={spell=100},[7]={spell=300}}
+    local preview=NS.PreviewText(p,{actions=true})
+    assert(preview:find('Pet bar slot 4 differs',1,true) and preview:find('Pet bar slot 7 differs',1,true))
+    local report=NS.Restore(p,{actions=true})
+    assert(petBar[4].spell==100 and petBar[5].spell==200 and petBar[7]==nil and report:find('Post-load validation passed',1,true))
+    petBar[5]=nil; NS.Restore(p,{actions=true}); assert(petBar[5].spell==200,'a missing spell comes from the pet spellbook')
+    petBar[2]=nil; NS.Restore(p,{actions=true}); assert(petBar[2]==nil,'Follow is not in this mocked spellbook, so the slot stays')
+    p.data.actions.pet[3]={token='PET_ACTION_WAIT'}; NS.Restore(p,{actions=true}); assert(petBar[3].token=='PET_ACTION_WAIT')
+    petBar[2]={token='PET_ACTION_FOLLOW'}; petBar[4]={token='PET_ACTION_WAIT'}
+    assert(NS.Restore(p,{actions=true}):find('Pet bar slot 4: this pet cannot provide the saved action, or a command is in the way',1,true))
+    assert(petBar[4].token=='PET_ACTION_WAIT','a command is never dropped to make room')
+    petOut=false
+    assert(NS.Restore(p,{actions=true}):find('no pet with an action bar is out',1,true))
+    assert(NS.Capture('NoPet',{actions=true}).data.actions.pet==nil)
+    for _,bad in ipairs({function(t) t[1]={token='A',spell=1} end,function(t) t[1]={token='A B'} end,
+        function(t) t[1]={} end,function(t) t[13]={empty=true} end,function(t) t[2]={spell=0} end}) do
+        local broken=copy(p); bad(broken.data.actions.pet); throws(function() NS.Validate(broken) end)
+    end
 end)
 test('action restore resolves macro identity, clears empty, skips missing spells',function()
     reset(); local p=NS.Capture('Test',all)

@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.15.1'
+NS.Version = '0.16.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -64,11 +64,25 @@ function NS.Validate(profile)
                 -- Which extra action bars (2 to 8) are shown.
                 ensure(type(a) == 'table' and count(a) <= 7, 'V_ACTIONS')
                 for index,shown in pairs(a) do ensure(integer(index,1,#a) and type(shown) == 'boolean', 'V_ACTIONS') end
+            elseif slot == 'pet' then
+                -- Pet action bar: each slot is a command token, a pet spell, empty, or left as is.
+                ensure(type(a) == 'table' and count(a) <= 12 and count(a) == #a, 'V_ACTIONS')
+                for index,entry in pairs(a) do
+                    ensure(integer(index,1,#a) and type(entry) == 'table' and count(entry) == 1, 'V_ACTIONS')
+                    ensure(entry.empty == true or entry.keep == true or integer(entry.spell,1,2147483647)
+                        or (safeText(entry.token,64) and entry.token:match('^[%w_]+$') ~= nil), 'V_ACTIONS')
+                end
             else
                 ensure((integer(slot,1,120) or integer(slot,145,180)) and type(a) == 'table', 'V_ACTION_SLOT')
-                ensure(a.kind == 'empty' or a.kind == 'spell' or a.kind == 'item' or a.kind == 'macro', 'V_ACTION_TYPE')
-                if a.kind == 'macro' then macro(a.macro)
-                elseif a.kind ~= 'empty' then ensure(integer(a.id,1,2147483647), 'V_ACTION_ID') end
+                local k = a.kind
+                if k == 'macro' then macro(a.macro)
+                elseif k == 'spell' or k == 'item' or k == 'summonmount' or k == 'companion' or k == 'flyout' then
+                    ensure(integer(a.id,1,2147483647), 'V_ACTION_ID')
+                elseif k == 'summonpet' then ensure(safeText(a.guid,64) and #a.guid > 0, 'V_ACTION_ID')
+                elseif k == 'equipmentset' then ensure(safeText(a.name,64) and #a.name > 0, 'V_ACTION_ID')
+                elseif k == 'outfit' then
+                    ensure(integer(a.id,1,2147483647) and (a.name == nil or (safeText(a.name,64) and #a.name > 0)), 'V_ACTION_ID')
+                else ensure(k == 'empty', 'V_ACTION_TYPE') end
             end
         end
     end
@@ -297,7 +311,8 @@ function NS.Summary(p)
     end
     if d.cvars then rows[#rows+1]=T('SUMMARY_CVARS',count(d.cvars)) end
     if d.actions then
-        rows[#rows+1]=T('SUMMARY_ACTIONS',count(d.actions)-(d.actions.bars and 1 or 0))
+        rows[#rows+1]=T('SUMMARY_ACTIONS',count(d.actions)-(d.actions.bars and 1 or 0)-(d.actions.pet and 1 or 0))
+        if d.actions.pet then rows[#rows+1]=T('SUMMARY_PET',#d.actions.pet) end
         if d.actions.bars then
             local shown = {}
             for index,value in ipairs(d.actions.bars) do if value then shown[#shown+1] = tostring(index+1) end end

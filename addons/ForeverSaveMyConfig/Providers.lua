@@ -754,12 +754,174 @@ end
 local function slotHolds(slot, action, macroIndex)
     local kind, id, subType = GetActionInfo(slot)
     if action.kind == 'empty' then return kind == nil end
+    if action.kind == 'summonmount' and kind == 'spell' and C_MountJournal and C_MountJournal.GetMountInfoByID then
+        -- A mount placed through its spell, when the journal's list could not supply it.
+        local _, spellID = C_MountJournal.GetMountInfoByID(action.id)
+        return spellID ~= nil and id == spellID
+    end
     if kind ~= action.kind then return false end
     if kind == 'macro' then
         for _,index in ipairs(slotMacros(slot, id, subType)) do if index == macroIndex then return true end end
         return false
     end
-    return id == action.id or (kind == 'spell' and sameSpell(id, action.id))
+    if kind == 'spell' then return id == action.id or sameSpell(id, action.id) end
+    if kind == 'summonpet' then return id == action.guid end
+    if kind == 'equipmentset' then return id == action.name end
+    if kind == 'outfit' then return id == action.id or action.name ~= nil end
+    return id == action.id
+end
+-- Slot types beyond spells, items and macros, as GetActionInfo names them: summonmount (mount id,
+-- or RANDOM_MOUNT for the random favourite), companion (spell id), summonpet (pet GUID), flyout
+-- (flyout id), equipmentset (set name) and outfit (outfit id). Each is picked up through the
+-- journal or spellbook that owns it; a client without that API reports the slot and moves on.
+local RANDOM_MOUNT = 268435455
+local ID_KINDS = {spell=true,item=true,summonmount=true,companion=true,flyout=true}
+local function validID(id) return type(id) == 'number' and id == math.floor(id) and id >= 1 and id <= 2147483647 end
+local function validLabel(text, max) return type(text) == 'string' and #text > 0 and #text <= max and not text:find('[%c|]') end
+local function pickupSpell(id)
+    local fn = C_Spell and C_Spell.PickupSpell or PickupSpell
+    assert(fn, L.ERR_SPELL_API); fn(id)
+end
+local function pickupMount(id)
+    local m = C_MountJournal
+    assert(m and m.Pickup, T('ERR_ACTION_API','summonmount'))
+    if id == RANDOM_MOUNT then m.Pickup(0); return end
+    local shown = m.GetNumDisplayedMounts and m.GetDisplayedMountInfo and m.GetNumDisplayedMounts() or 0
+    for index = 1,shown do
+        local _,_,_,_,_,_,_,_,_,_,collected,mountID = m.GetDisplayedMountInfo(index)
+        if mountID == id then if collected then m.Pickup(index) end; break end
+    end
+    -- The journal lists only what its filters show; a collected mount can still be placed by spell.
+    if not GetCursorInfo() and m.GetMountInfoByID then
+        local _,spellID,_,_,_,_,_,_,_,_,collected = m.GetMountInfoByID(id)
+        if spellID and collected then pickupSpell(spellID) end
+    end
+end
+local function pickupFlyout(id)
+    local b, e = C_SpellBook, Enum
+    assert(b and b.GetNumSpellBookSkillLines and b.GetSpellBookSkillLineInfo and b.GetSpellBookItemType and b.PickupSpellBookItem
+        and e and e.SpellBookSpellBank and e.SpellBookItemType, T('ERR_ACTION_API','flyout'))
+    local bank = e.SpellBookSpellBank.Player
+    for line = 1,b.GetNumSpellBookSkillLines() do
+        local info = b.GetSpellBookSkillLineInfo(line)
+        for i = 1,info and info.numSpellBookItems or 0 do
+            local index = info.itemIndexOffset+i
+            local itemType, actionID = b.GetSpellBookItemType(index, bank)
+            if itemType == e.SpellBookItemType.Flyout and actionID == id then b.PickupSpellBookItem(index, bank); return end
+        end
+    end
+end
+local function pickupOther(action)
+    local kind = action.kind
+    if kind == 'companion' then pickupSpell(action.id)
+    elseif kind == 'summonmount' then pickupMount(action.id)
+    elseif kind == 'flyout' then pickupFlyout(action.id)
+    elseif kind == 'summonpet' then
+        assert(C_PetJournal and C_PetJournal.PickupPet, T('ERR_ACTION_API',kind)); C_PetJournal.PickupPet(action.guid)
+    elseif kind == 'equipmentset' then
+        local e = C_EquipmentSet
+        assert(e and e.GetEquipmentSetID and e.PickupEquipmentSet, T('ERR_ACTION_API',kind))
+        local setID = e.GetEquipmentSetID(action.name)
+        if setID then e.PickupEquipmentSet(setID) end
+    elseif kind == 'outfit' then
+        local o = C_TransmogOutfitInfo
+        assert(o and o.PickupOutfit, T('ERR_ACTION_API',kind)); o.PickupOutfit(action.id)
+        -- The id belongs to the account that saved it; fall back to the outfit's name.
+        if not GetCursorInfo() and action.name and o.GetOutfitInfoByName then
+            local info = o.GetOutfitInfoByName(action.name)
+            if info and info.outfitID then o.PickupOutfit(info.outfitID) end
+        end
+    end
+end
+-- Pet action bar. A slot holds a command (a token such as PET_ACTION_ATTACK), a pet spell, or
+-- nothing. PickupPetAction lifts a slot onto an empty cursor and swaps when the cursor is full,
+-- so a wanted action already on the bar is moved rather than duplicated; otherwise it comes from
+-- the pet's spellbook. Only read and written while a pet with an action bar is out.
+local function petSlots() return math.min(type(NUM_PET_ACTION_SLOTS) == 'number' and NUM_PET_ACTION_SLOTS or 10, 12) end
+local function petReady()
+    if type(GetPetActionInfo) ~= 'function' or type(PickupPetAction) ~= 'function' then return false end
+    if type(PetHasActionBar) == 'function' then return PetHasActionBar() and true or false end
+    return type(IsPetActive) == 'function' and IsPetActive() and true or false
+end
+local function petKey(slot)
+    local name, _, isToken, _, _, _, spellID = GetPetActionInfo(slot)
+    if isToken and type(name) == 'string' and name:match('^[%w_]+$') and #name <= 64 then return 't:'..name end
+    if validID(spellID) then return 's:'..spellID end
+    if name then return '?' end
+    return nil
+end
+local function petWanted(entry)
+    if entry.token then return 't:'..entry.token elseif entry.spell then return 's:'..entry.spell end
+end
+local function capturePet()
+    if not petReady() then return nil end
+    local pet = {}
+    for slot = 1,petSlots() do
+        local key = petKey(slot)
+        if not key then pet[slot] = {empty = true}
+        elseif key == '?' then pet[slot] = {keep = true}
+        elseif key:sub(1,2) == 't:' then pet[slot] = {token = key:sub(3)}
+        else pet[slot] = {spell = tonumber(key:sub(3))} end
+    end
+    return pet
+end
+local function pickupPetCommand(token)
+    local label, b, e = _G[token], C_SpellBook, Enum
+    if type(label) ~= 'string' or not (b and b.HasPetSpells and b.GetSpellBookItemInfo and b.PickupSpellBookItem
+        and e and e.SpellBookSpellBank and e.SpellBookItemType) then return end
+    local bank = e.SpellBookSpellBank.Pet
+    for index = 1,b.HasPetSpells() or 0 do
+        local info = b.GetSpellBookItemInfo(index, bank)
+        if info and info.itemType == e.SpellBookItemType.PetAction and info.name == label then
+            b.PickupSpellBookItem(index, bank); return
+        end
+    end
+end
+local function restorePet(pet, report)
+    if not petReady() then report[#report+1] = L.PET_BAR_NO_PET; return end
+    local slots, done = math.min(#pet, petSlots()), {}
+    local function onBar(key, except)
+        for slot = 1,slots do if slot ~= except and not done[slot] and petKey(slot) == key then return slot end end
+    end
+    for slot = 1,slots do
+        local key = petWanted(pet[slot])
+        if key then
+            if petKey(slot) ~= key then
+                local from = onBar(key, slot)
+                if from then
+                    PickupPetAction(from)
+                    if GetCursorInfo() then PickupPetAction(slot) end
+                    if GetCursorInfo() then PickupPetAction(from) end
+                else
+                    -- Dropping what the cursor picks up in exchange would delete it; a command
+                    -- cannot always be added back, so a slot holding one is left as it is.
+                    local current = petKey(slot)
+                    if not (current and current:sub(1,2) == 't:') then
+                        if pet[slot].token then pickupPetCommand(pet[slot].token)
+                        elseif type(PickupPetSpell) == 'function' then PickupPetSpell(pet[slot].spell) end
+                        if GetCursorInfo() then PickupPetAction(slot) end
+                    end
+                end
+                ClearCursor()
+            end
+            done[slot] = petKey(slot) == key
+            if not done[slot] then report[#report+1] = T('PET_SLOT_FAILED',slot) end
+        end
+    end
+    -- Saved-empty slots are cleared last, once everything wanted elsewhere has been moved out.
+    for slot = 1,slots do
+        local current = pet[slot].empty and petKey(slot)
+        if current and current:sub(1,2) == 's:' then PickupPetAction(slot); ClearCursor() end
+    end
+end
+local function verifyPet(pet, audit)
+    if not petReady() then return end
+    for slot = 1,math.min(#pet, petSlots()) do
+        local key, current = petWanted(pet[slot]), petKey(slot)
+        if (key and current ~= key) or (pet[slot].empty and current and current:sub(1,2) == 's:') then
+            issue(audit, T('VERIFY_PET',slot))
+        end
+    end
 end
 -- Which of bars 2 to 8 are shown: GetActionBarToggles returns one flag per bar, in order
 -- (Blizzard_SettingsDefinitions_Frame ActionBars.lua). The server mirrors a new mask back with a
@@ -776,18 +938,33 @@ local function barToggles()
 end
 P.actions = {}
 function P.actions.capture(_, report)
-    local data = {bars = barToggles()}
+    local data = {bars = barToggles(), pet = capturePet()}
     local account = NS.MacroLimits()
     local read = api('GetActionInfo')
     for _,range in ipairs(NS.ActionSlots) do
         for slot = range[1],range[2] do
             local kind, id, subType = read(slot)
             if not kind then data[slot] = { kind = 'empty' }
-            elseif kind == 'spell' or kind == 'item' then
-                -- Some slots report a spell or item with no usable id (0, nil or text). One such
-                -- slot must not make the whole save fail validation: note it and move on.
-                if type(id) == 'number' and id == math.floor(id) and id >= 1 and id <= 2147483647 then
-                    data[slot] = {kind = kind, id = id}
+            elseif ID_KINDS[kind] then
+                -- The one-button rotation slot reports no fixed spell: save the spell it stands for.
+                if kind == 'spell' and subType == 'assistedcombat' and C_AssistedCombat and C_AssistedCombat.GetActionSpell then
+                    id = C_AssistedCombat.GetActionSpell()
+                end
+                -- Some slots report no usable id (0, nil or text). One such slot must not make
+                -- the whole save fail validation: note it and move on.
+                if validID(id) then data[slot] = {kind = kind, id = id}
+                else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
+            elseif kind == 'summonpet' then
+                if validLabel(id, 64) then data[slot] = {kind = kind, guid = id}
+                else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
+            elseif kind == 'equipmentset' then
+                if validLabel(id, 64) then data[slot] = {kind = kind, name = id}
+                else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
+            elseif kind == 'outfit' then
+                local o = C_TransmogOutfitInfo
+                local info = validID(id) and o and o.GetOutfitInfo and o.GetOutfitInfo(id)
+                if validID(id) then
+                    data[slot] = {kind = kind, id = id, name = info and validLabel(info.name, 64) and info.name or nil}
                 else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
             elseif kind == 'macro' then
                 local found = slotMacros(slot, id, subType)
@@ -827,18 +1004,17 @@ function P.actions.restore(data, report)
                 api('PickupAction')(slot); api('ClearCursor')()
                 assert(not GetActionInfo(slot), L.ERR_SLOT_CLEAR); return
             elseif action.kind == 'spell' then
-                local fn = C_Spell and C_Spell.PickupSpell or PickupSpell
-                assert(fn, L.ERR_SPELL_API); fn(action.id)
+                pickupSpell(action.id)
                 if not GetCursorInfo() then
                     -- Saved as a talent's replacement spell: the base spell is what can be picked up.
                     local base = spellForm('GetBaseSpell', action.id)
-                    if base and base ~= action.id then fn(base) end
+                    if base and base ~= action.id then pickupSpell(base) end
                 end
             elseif action.kind == 'item' then api('PickupItem')(action.id)
             elseif action.kind == 'macro' then
                 local index, exact = findMacro(action.macro)
                 assert(index and exact, L.ERR_MACRO_MISSING); macroIndex = index; api('PickupMacro')(index)
-            end
+            else pickupOther(action) end
             assert(GetCursorInfo(), L.ERR_ACTION_UNAVAILABLE)
             api('PlaceAction')(slot); api('ClearCursor')()
             assert(slotHolds(slot, action, macroIndex), L.ERR_ACTION_PLACE)
@@ -849,6 +1025,13 @@ function P.actions.restore(data, report)
         end
         end
     end
+    if data.pet then
+        local ok, err = pcall(restorePet, data.pet, report)
+        if not ok then
+            if ClearCursor then ClearCursor() end
+            report[#report+1] = T('PET_BAR_FAILED',tostring(err))
+        end
+    end
 end
 function P.actions.verify(data,audit)
     local now = data.bars and barToggles()
@@ -857,6 +1040,7 @@ function P.actions.verify(data,audit)
             if now[index] ~= nil and now[index] ~= shown then issue(audit,T('VERIFY_BAR',index+1)) end
         end
     end
+    if data.pet then verifyPet(data.pet, audit) end
     for slot,action in pairs(data) do
         local matches
         if type(slot) ~= 'number' then matches = true
