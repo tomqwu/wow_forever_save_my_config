@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0
+
+- **Chat windows.** A new section saves every chat window's name, font size, background colour and opacity, whether it is shown, locked, docked or click-through, its saved position and size, and which message types and channels it shows.
+- **Restoring chat windows** writes the client's stored chat settings and leaves Blizzard's chat frames alone, so click **Reload UI** before moving or editing chat windows. Windows that the profile does not use are hidden again. A channel the character has not joined cannot be added to a window; the report then lists that window as different.
+- **Which action bars are shown.** The **Action bars** section now also saves whether bars 2 to 8 are shown. On restore the setting is written only if it differs, and the bars appear or hide after **Reload UI**.
+- **Not covered:** chat text colours, joining or leaving channels, and the main chat window's position, which belongs to Edit Mode and is saved with **HUD layouts**.
+- The section list has a third row, and the profile details box is slightly shorter to make room.
+- Tested with mocked client APIs only; neither feature has been checked in the live game. Profiles containing chat windows or bar visibility cannot be imported by older versions.
+
 ## 0.14.0
 
 - **Addon coverage is a checklist.** It was a block of text with a **Select all** button that only selected the text. It now lists every addon with a checkbox: ticked addons are saved and restored with the **Addon saved variables** section, unticked ones are left out of saves, previews and restores. **Tick all**, **Untick all** and paging are included.

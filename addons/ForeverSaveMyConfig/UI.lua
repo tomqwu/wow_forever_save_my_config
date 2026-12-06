@@ -420,10 +420,10 @@ local function buildDetails()
     panel.detailName = text(head,'',70,-12,'GameFontNormalLarge',GOLD); panel.detailName:SetWidth(546); panel.detailName:SetWordWrap(false)
     panel.detailMeta = text(head,'',70,-38,'GameFontHighlightSmall',MUTED); panel.detailMeta:SetWidth(546); panel.detailMeta:SetWordWrap(false)
     heading(body,L.PROFILE_DETAILS,336,-194)
-    panel.details = scrollBox(body,334,-210,604,150)
+    panel.details = scrollBox(body,334,-210,604,122)
 end
 local function buildSections()
-    local box = card(body,334,-372,628,104)
+    local box = card(body,334,-344,628,132)
     heading(box,L.SECTIONS,12,-10)
     for i,key in ipairs(NS.Sections) do
         local x,y = 10+((i-1)%3)*206,-28-math.floor((i-1)/3)*28
@@ -435,7 +435,7 @@ local function buildSections()
         status(NS.db.ui.addonCaches and L.CACHES_ON or L.CACHES_OFF)
     end)
     panel.caches.label:SetTextColor(GOLD[1],GOLD[2],GOLD[3])
-    text(box,L.CACHES_HINT,12,-84,'GameFontHighlightSmall',MUTED):SetWidth(604)
+    text(box,L.CACHES_HINT,12,-112,'GameFontHighlightSmall',MUTED):SetWidth(604)
     local function setAll(value) for key,check in pairs(checks) do check:SetChecked(value);NS.db.ui.sections[key]=value end end
     button(box,L.ALL,488,-4,62,function() setAll(true) end):SetHeight(22)
     button(box,L.NONE,556,-4,62,function() setAll(false) end):SetHeight(22)

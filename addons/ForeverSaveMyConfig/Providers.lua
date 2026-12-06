@@ -479,6 +479,94 @@ function P.editmode.verify(data, audit)
     end
 end
 
+-- Chat windows ------------------------------------------------------------------
+-- Each chat window's saved settings as the client stores them: name, font size, background,
+-- shown/locked/docked, saved position and size, message groups and channels (FloatingChatFrame.lua,
+-- ChatFrameOverrides.lua). Restore writes the stored settings only; Blizzard's chat frames
+-- rebuild from them on reload, so no Blizzard frame is touched from addon code.
+P.chat = {}
+local CHAT_API = {'GetChatWindowInfo','GetChatWindowMessages','GetChatWindowChannels','GetChatWindowSavedPosition',
+    'GetChatWindowSavedDimensions','SetChatWindowName','SetChatWindowSize','SetChatWindowColor','SetChatWindowAlpha',
+    'SetChatWindowShown','SetChatWindowLocked','SetChatWindowDocked','SetChatWindowUninteractable',
+    'SetChatWindowSavedPosition','SetChatWindowSavedDimensions','AddChatWindowMessages','RemoveChatWindowMessages',
+    'AddChatWindowChannel','RemoveChatWindowChannel'}
+local function chatCount()
+    for _,name in ipairs(CHAT_API) do api(name) end
+    local n = Constants and Constants.ChatFrameConstants and Constants.ChatFrameConstants.MaxChatWindows or NUM_CHAT_WINDOWS or 10
+    return math.min(type(n) == 'number' and n or 10, 16)
+end
+local function clamp(v, low, high) v = tonumber(v) or 0; if v ~= v then v = 0 end; return math.max(low, math.min(high, v)) end
+local function chatWindow(index)
+    local name,size,r,g,b,a,shown,locked,docked,uninteractable = GetChatWindowInfo(index)
+    local point,x,y = GetChatWindowSavedPosition(index)
+    local width,height = GetChatWindowSavedDimensions(index)
+    local w = {name = type(name) == 'string' and name:gsub('[%c|]',''):sub(1,64) or '', size = clamp(size,0,64),
+        r = clamp(r,0,1), g = clamp(g,0,1), b = clamp(b,0,1), a = clamp(a,0,100),
+        shown = shown and true or false, locked = locked and true or false, uninteractable = uninteractable and true or false,
+        docked = type(docked) == 'number' and docked >= 1 and docked <= 16 and math.floor(docked) or false,
+        point = type(point) == 'string' and point or false, x = clamp(x,-10,10), y = clamp(y,-10,10),
+        width = clamp(width,0,10000), height = clamp(height,0,10000), messages = {}, channels = {}}
+    for _,group in ipairs({GetChatWindowMessages(index)}) do
+        if type(group) == 'string' and group:match('^[%w_]+$') and #w.messages < 128 then w.messages[#w.messages+1] = group end
+    end
+    local channels = {GetChatWindowChannels(index)}
+    for i = 1,#channels,2 do
+        local channel = channels[i]
+        if type(channel) == 'string' and #channel > 0 and #channel <= 128 and not channel:find('[%c|]') and #w.channels < 64 then
+            w.channels[#w.channels+1] = channel
+        end
+    end
+    return w
+end
+function P.chat.capture()
+    local data = {windows = {}}
+    for index = 1,chatCount() do data.windows[index] = chatWindow(index) end
+    return data
+end
+local function syncNames(index, saved, current, add, remove)
+    local want, have = {}, {}
+    for _,name in ipairs(saved) do want[name] = true end
+    for _,name in ipairs(current) do have[name] = true; if not want[name] then remove(index, name) end end
+    for _,name in ipairs(saved) do if not have[name] then add(index, name) end end
+end
+function P.chat.restore(data, report)
+    local limit = chatCount()
+    for index, w in ipairs(data.windows) do
+        if index > limit then break end
+        local now = chatWindow(index)
+        SetChatWindowName(index, w.name); SetChatWindowSize(index, w.size)
+        SetChatWindowColor(index, w.r, w.g, w.b); SetChatWindowAlpha(index, w.a)
+        SetChatWindowShown(index, w.shown); SetChatWindowLocked(index, w.locked)
+        SetChatWindowUninteractable(index, w.uninteractable); SetChatWindowDocked(index, w.docked or nil)
+        if w.point then SetChatWindowSavedPosition(index, w.point, w.x, w.y) end
+        if w.width > 0 and w.height > 0 then SetChatWindowSavedDimensions(index, w.width, w.height) end
+        syncNames(index, w.messages, now.messages, AddChatWindowMessages, RemoveChatWindowMessages)
+        syncNames(index, w.channels, now.channels, AddChatWindowChannel, RemoveChatWindowChannel)
+    end
+    report[#report+1] = L.CHAT_RELOAD
+end
+local function sameSet(a, b)
+    if #a ~= #b then return false end
+    local seen = {}; for _,name in ipairs(a) do seen[name] = true end
+    for _,name in ipairs(b) do if not seen[name] then return false end end
+    return true
+end
+function P.chat.verify(data, audit)
+    local limit = chatCount()
+    local function near(a, b, tolerance) return math.abs(a-b) <= tolerance end
+    for index, w in ipairs(data.windows) do
+        if index > limit then break end
+        local now = chatWindow(index)
+        local same = now.name == w.name and near(now.size,w.size,0.01) and near(now.r,w.r,0.01) and near(now.g,w.g,0.01)
+            and near(now.b,w.b,0.01) and near(now.a,w.a,0.01) and now.shown == w.shown and now.locked == w.locked
+            and now.uninteractable == w.uninteractable and now.docked == w.docked
+            and (not w.point or (now.point == w.point and near(now.x,w.x,0.0005) and near(now.y,w.y,0.0005)))
+            and (w.width <= 0 or w.height <= 0 or (near(now.width,w.width,0.5) and near(now.height,w.height,0.5)))
+            and sameSet(now.messages,w.messages) and sameSet(now.channels,w.channels)
+        if not same then issue(audit, T('VERIFY_CHAT',index,w.name ~= '' and w.name or '-')) end
+    end
+end
+
 -- Addon saved variables -----------------------------------------------------
 P.addons = {}
 function NS.AddonOff(addon) return NS.db and NS.db.ui.addonsOff and NS.db.ui.addonsOff[addon] == true or false end
@@ -673,9 +761,22 @@ local function slotHolds(slot, action, macroIndex)
     end
     return id == action.id or (kind == 'spell' and sameSpell(id, action.id))
 end
+-- Which of bars 2 to 8 are shown: GetActionBarToggles returns one flag per bar, in order
+-- (Blizzard_SettingsDefinitions_Frame ActionBars.lua). The server mirrors a new mask back with a
+-- delay, so what was just written is trusted for a few seconds, as Blizzard's own panel does.
+local barsWritten, barsWrittenAt
+local function barToggles()
+    if type(GetActionBarToggles) ~= 'function' or type(SetActionBarToggles) ~= 'function' then return nil end
+    if C_GameRules and C_GameRules.IsMultiActionBarVisibilityForced and C_GameRules.IsMultiActionBarVisibilityForced() then return nil end
+    if barsWritten and GetTime and GetTime()-barsWrittenAt < 10 then return barsWritten end
+    local list = {GetActionBarToggles()}
+    for index = 1,#list do list[index] = list[index] and true or false end
+    while #list > 7 do list[#list] = nil end
+    return list[1] ~= nil and list or nil
+end
 P.actions = {}
 function P.actions.capture(_, report)
-    local data = {}
+    local data = {bars = barToggles()}
     local account = NS.MacroLimits()
     local read = api('GetActionInfo')
     for _,range in ipairs(NS.ActionSlots) do
@@ -697,7 +798,22 @@ function P.actions.capture(_, report)
 end
 function P.actions.restore(data, report)
     assert(not api('GetCursorInfo')(), L.ERR_CURSOR)
+    local now = data.bars and barToggles()
+    if now then
+        local wanted, changed = {}, false
+        for index = 1,#now do
+            wanted[index] = now[index]
+            if data.bars[index] ~= nil then wanted[index] = data.bars[index] end
+            if wanted[index] ~= now[index] then changed = true end
+        end
+        if changed then
+            SetActionBarToggles(unpack(wanted,1,#wanted))
+            barsWritten, barsWrittenAt = wanted, GetTime and GetTime() or 0
+            report[#report+1] = L.BARS_RELOAD
+        end
+    end
     for slot, action in pairs(data) do
+        if type(slot) == 'number' then
         local ok, err = pcall(function()
             local macroIndex
             if action.kind == 'empty' then
@@ -724,12 +840,20 @@ function P.actions.restore(data, report)
             if ClearCursor then ClearCursor() end
             report[#report+1] = T('ACTION_FAILED',slot,tostring(err))
         end
+        end
     end
 end
 function P.actions.verify(data,audit)
+    local now = data.bars and barToggles()
+    if now then
+        for index,shown in ipairs(data.bars) do
+            if now[index] ~= nil and now[index] ~= shown then issue(audit,T('VERIFY_BAR',index+1)) end
+        end
+    end
     for slot,action in pairs(data) do
         local matches
-        if action.kind=='macro' then
+        if type(slot) ~= 'number' then matches = true
+        elseif action.kind=='macro' then
             local expected,exact=findMacro(action.macro)
             matches=exact and slotHolds(slot,action,expected)
         else matches=slotHolds(slot,action) end

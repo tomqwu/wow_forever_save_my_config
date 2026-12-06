@@ -56,6 +56,43 @@ local cvars = {autoLootDefault='1',Sound_MasterVolume='0.5'}
 GetCVar = function(key) return cvars[key] end
 SetCVar = function(key,value) cvars[key] = value; return true end
 local loadedAddons = {Example = true}
+-- Chat windows and action bar toggles, stored the way the client hands them back.
+local chat, bars, barWrites, clock
+local function chatDefaults()
+    chat={}
+    for i=1,10 do chat[i]={name='',size=0,r=0,g=0,b=0,a=0,shown=false,locked=false,docked=false,unint=false,messages={},channels={}} end
+    chat[1]={name='General',size=14,r=0,g=0,b=0,a=0.25,shown=true,locked=true,docked=1,unint=false,
+        messages={'SAY','GUILD','WHISPER'},channels={'General','Trade'}}
+    chat[3]={name='Loot',size=12,r=0.1,g=0.2,b=0.3,a=0.5,shown=true,locked=false,docked=false,unint=false,
+        point='BOTTOMLEFT',x=0.25,y=0.125,width=430,height=120,messages={'LOOT','MONEY'},channels={}}
+    bars={true,false,true,false,false,false,false}; barWrites=0; clock=100
+end
+chatDefaults()
+GetTime=function() return clock end
+GetActionBarToggles=function() return unpack(bars,1,7) end
+SetActionBarToggles=function(...) bars={...}; barWrites=barWrites+1 end
+GetChatWindowInfo=function(i) local w=chat[i]; return w.name,w.size,w.r,w.g,w.b,w.a,w.shown,w.locked,w.docked or nil,w.unint end
+GetChatWindowSavedPosition=function(i) local w=chat[i]; if w.point then return w.point,w.x,w.y end end
+GetChatWindowSavedDimensions=function(i) local w=chat[i]; if w.width then return w.width,w.height end end
+GetChatWindowMessages=function(i) return unpack(chat[i].messages) end
+GetChatWindowChannels=function(i) local out={}; for _,name in ipairs(chat[i].channels) do out[#out+1]=name; out[#out+1]=0 end; return unpack(out) end
+SetChatWindowName=function(i,v) chat[i].name=v end
+SetChatWindowSize=function(i,v) chat[i].size=v end
+SetChatWindowColor=function(i,r,g,b) chat[i].r,chat[i].g,chat[i].b=r,g,b end
+SetChatWindowAlpha=function(i,v) chat[i].a=v end
+SetChatWindowShown=function(i,v) chat[i].shown=v end
+SetChatWindowLocked=function(i,v) chat[i].locked=v end
+SetChatWindowDocked=function(i,v) chat[i].docked=v or false end
+SetChatWindowUninteractable=function(i,v) chat[i].unint=v end
+SetChatWindowSavedPosition=function(i,point,x,y) chat[i].point,chat[i].x,chat[i].y=point,x,y end
+SetChatWindowSavedDimensions=function(i,w,h) chat[i].width,chat[i].height=w,h end
+local function listAdd(list,v) list[#list+1]=v end
+local function listRemove(list,v) for i=#list,1,-1 do if list[i]==v then table.remove(list,i) end end end
+local unjoined={}
+AddChatWindowMessages=function(i,v) listAdd(chat[i].messages,v) end
+RemoveChatWindowMessages=function(i,v) listRemove(chat[i].messages,v) end
+AddChatWindowChannel=function(i,v) if not unjoined[v] then listAdd(chat[i].channels,v) end end
+RemoveChatWindowChannel=function(i,v) listRemove(chat[i].channels,v) end
 C_AddOns = {IsAddOnLoaded = function(name) return loadedAddons[name] end,
     GetNumAddOns = function() return 2 end, GetAddOnInfo = function(i) return i==1 and 'Example' or 'UnknownAddon' end}
 local actions,cursor
@@ -70,7 +107,7 @@ PlaceAction = function(slot) local prev=actions[slot]; actions[slot]=cursor; cur
 load('Providers'); load('Profiles')
 local all = {bindings=true,macros=true,addons=true,cvars=true,actions=true}
 local function reset()
-    combat=false; active=1; loaded=1
+    combat=false; active=1; loaded=1; chatDefaults(); unjoined={}
     loadedAddons={Example=true}
     sets = {{SPACE='JUMP',A='JUMP',B='JUMP',W='MOVEFORWARD',F='SPELL Aimed Shot',G='CLICK TestButton:LeftButton'},{X='JUMP'}}
     live=copy(sets[1]); failBinding=nil
@@ -405,6 +442,58 @@ test('addons unticked in Addon coverage are left out of saves, previews and rest
     NS.Restore(full,{addons=true}); assert(ExampleDB.nested.scale==1.5)
     NS.Initialize({ui={addonsOff={Example=true,Other='yes',[5]=true}}})
     assert(NS.db.ui.addonsOff.Example==true and NS.db.ui.addonsOff.Other==nil and NS.db.ui.addonsOff[5]==nil)
+end)
+test('chat windows: capture, restore, preview, rollback data and validation',function()
+    reset(); local p=NS.Capture('Chat',{chat=true})
+    local w=p.data.chat.windows
+    assert(#w==10 and w[1].name=='General' and w[1].docked==1 and w[1].point==false and w[1].channels[2]=='Trade')
+    assert(w[3].point=='BOTTOMLEFT' and w[3].x==0.25 and w[3].width==430 and w[3].messages[2]=='MONEY' and w[2].shown==false)
+    assert(NS.Summary(p):find('Chat windows: 2 in use',1,true) and NS.Inspect(p):find('CHAT WINDOWS',1,true))
+    assert(NS.PreviewText(p,{chat=true})==NS.L.PREVIEW_SAME)
+    chat[1].size=18; chat[1].messages={'SAY','YELL'}; chat[1].channels={'General','LookingForGroup'}
+    chat[3].shown=false; chat[3].x=0.5; chat[4].name='Extra'; chat[4].shown=true; chat[4].docked=2
+    local preview=NS.PreviewText(p,{chat=true})
+    assert(preview:find('Chat window 1 (General) differs',1,true) and preview:find('Chat window 3 (Loot) differs',1,true)
+        and preview:find('Chat window 4 (-) differs',1,true) and chat[1].size==18,'preview changes nothing')
+    local report=NS.Restore(p,{chat=true})
+    assert(report:find('Chat window settings were written',1,true) and report:find('Post-load validation passed',1,true))
+    assert(chat[1].size==14 and chat[3].shown and chat[3].x==0.25 and chat[4].name=='' and not chat[4].shown and chat[4].docked==false)
+    table.sort(chat[1].messages); table.sort(chat[1].channels)
+    equal(chat[1].messages,{'GUILD','SAY','WHISPER'}); equal(chat[1].channels,{'General','Trade'})
+    local before=NS.LatestRecovery().data.chat.windows
+    assert(before[1].size==18 and before[4].name=='Extra' and before[4].docked==2,'the snapshot holds the previous chat windows')
+    -- A channel the character has not joined cannot be added; the report says the window differs.
+    chat[1].channels={'General'}; unjoined.Trade=true
+    assert(NS.Restore(p,{chat=true}):find('Chat window 1 (General) differs',1,true))
+    chat[2].name='Bad|cff'..string.char(10)..'name'; assert(NS.Capture('Clean',{chat=true}).data.chat.windows[2].name=='Badcffname')
+    for _,bad in ipairs({function(d) d.windows[1].name='a|b' end,function(d) d.windows[1].point='MIDDLE' end,
+        function(d) d.windows[1].messages[1]='SAY;x' end,function(d) d.windows[1].docked=0 end,
+        function(d) d.windows[1].x=0/0 end,function(d) d.windows[12]=d.windows[1] end,function(d) d.windows[1].shown=nil end}) do
+        local broken=copy(p); bad(broken.data.chat); throws(function() NS.Validate(broken) end)
+    end
+    local kept=GetChatWindowInfo; GetChatWindowInfo=nil
+    assert(table.concat(NS.Capture('NoChat',{chat=true,cvars=true}).warnings,'\n'):find('Skipped Chat windows',1,true))
+    GetChatWindowInfo=kept
+end)
+test('action bar visibility is saved with the bars and restored only when it differs',function()
+    reset(); local p=NS.Capture('Bars',{actions=true})
+    equal(p.data.actions.bars,{true,false,true,false,false,false,false})
+    assert(NS.Summary(p):find('Action bars: 156 slots',1,true) and NS.Summary(p):find('Extra action bars shown: 2, 4',1,true))
+    NS.Restore(p,{actions=true}); assert(barWrites==0,'unchanged toggles are not written')
+    bars={false,false,false,true,false,false,false}
+    assert(NS.PreviewText(p,{actions=true}):find('Action bar 2 is shown or hidden differently',1,true))
+    local stale=copy(bars); local set=SetActionBarToggles
+    SetActionBarToggles=function(...) set(...); bars=copy(stale) end -- the server has not mirrored the mask back yet
+    local report=NS.Restore(p,{actions=true})
+    assert(barWrites==1 and report:find('Action bar visibility was written',1,true) and report:find('Post-load validation passed',1,true))
+    SetActionBarToggles=set; clock=clock+60
+    assert(NS.PreviewText(p,{actions=true}):find('Action bar 5',1,true),'after the grace period the client is asked again')
+    equal(NS.LatestRecovery().data.actions.bars,{false,false,false,true,false,false,false})
+    local broken=copy(p); broken.data.actions.bars[2]='yes'; throws(function() NS.Validate(broken) end)
+    broken=copy(p); broken.data.actions.bars[8]=true; throws(function() NS.Validate(broken) end)
+    local kept=GetActionBarToggles; GetActionBarToggles=nil
+    assert(NS.Capture('NoBars',{actions=true}).data.actions.bars==nil); GetActionBarToggles=kept
+    p.data.actions.bars=nil; NS.Validate(p); NS.Restore(p,{actions=true})
 end)
 test('recovery keeps five snapshots and never evicts the one being restored',function()
     reset(); local p=NS.Capture('Test',{cvars=true})

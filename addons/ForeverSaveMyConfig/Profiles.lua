@@ -1,10 +1,10 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.14.0'
-NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode'}
+NS.Version = '0.15.0'
+NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
-    cvars=L.SECTION_CVARS,actions=L.SECTION_ACTIONS,editmode=L.SECTION_EDITMODE}
+    cvars=L.SECTION_CVARS,actions=L.SECTION_ACTIONS,editmode=L.SECTION_EDITMODE,chat=L.SECTION_CHAT}
 local function str(v, max) return type(v) == 'string' and #v <= max end
 local function safeText(v, max) return str(v,max) and not v:find('[%c|]') end
 local function integer(v, low, high) return type(v) == 'number' and v == math.floor(v) and v >= low and v <= high end
@@ -60,10 +60,37 @@ function NS.Validate(profile)
     if d.actions then
         ensure(type(d.actions) == 'table', 'V_ACTIONS')
         for slot,a in pairs(d.actions) do
-            ensure((integer(slot,1,120) or integer(slot,145,180)) and type(a) == 'table', 'V_ACTION_SLOT')
-            ensure(a.kind == 'empty' or a.kind == 'spell' or a.kind == 'item' or a.kind == 'macro', 'V_ACTION_TYPE')
-            if a.kind == 'macro' then macro(a.macro)
-            elseif a.kind ~= 'empty' then ensure(integer(a.id,1,2147483647), 'V_ACTION_ID') end
+            if slot == 'bars' then
+                -- Which extra action bars (2 to 8) are shown.
+                ensure(type(a) == 'table' and count(a) <= 7, 'V_ACTIONS')
+                for index,shown in pairs(a) do ensure(integer(index,1,#a) and type(shown) == 'boolean', 'V_ACTIONS') end
+            else
+                ensure((integer(slot,1,120) or integer(slot,145,180)) and type(a) == 'table', 'V_ACTION_SLOT')
+                ensure(a.kind == 'empty' or a.kind == 'spell' or a.kind == 'item' or a.kind == 'macro', 'V_ACTION_TYPE')
+                if a.kind == 'macro' then macro(a.macro)
+                elseif a.kind ~= 'empty' then ensure(integer(a.id,1,2147483647), 'V_ACTION_ID') end
+            end
+        end
+    end
+    if d.chat then
+        local function num(v, low, high) return type(v) == 'number' and v == v and v >= low and v <= high end
+        local function names(list, max, pattern)
+            ensure(type(list) == 'table' and count(list) <= max, 'V_CHAT')
+            for key, name in pairs(list) do
+                ensure(integer(key,1,#list) and safeText(name,128) and #name > 0 and (not pattern or name:match(pattern)), 'V_CHAT')
+            end
+        end
+        local points = {TOPLEFT=true,TOPRIGHT=true,BOTTOMLEFT=true,BOTTOMRIGHT=true,TOP=true,BOTTOM=true,LEFT=true,RIGHT=true,CENTER=true}
+        ensure(type(d.chat) == 'table' and type(d.chat.windows) == 'table' and count(d.chat.windows) <= 16
+            and count(d.chat.windows) == #d.chat.windows, 'V_CHAT')
+        for key, w in pairs(d.chat.windows) do
+            ensure(integer(key,1,#d.chat.windows) and type(w) == 'table' and safeText(w.name,64), 'V_CHAT')
+            ensure(num(w.size,0,64) and num(w.r,0,1) and num(w.g,0,1) and num(w.b,0,1) and num(w.a,0,100), 'V_CHAT')
+            ensure(type(w.shown) == 'boolean' and type(w.locked) == 'boolean' and type(w.uninteractable) == 'boolean', 'V_CHAT')
+            ensure(w.docked == false or integer(w.docked,1,16), 'V_CHAT')
+            ensure(w.point == false or points[w.point] == true, 'V_CHAT')
+            ensure(num(w.x,-10,10) and num(w.y,-10,10) and num(w.width,0,10000) and num(w.height,0,10000), 'V_CHAT')
+            names(w.messages, 128, '^[%w_]+$'); names(w.channels, 64)
         end
     end
     if d.editmode then
@@ -269,8 +296,20 @@ function NS.Summary(p)
         for _,name in ipairs(names) do rows[#rows+1]=T('SUMMARY_ADDON_VARS',name,count(d.addons[name].variables)) end
     end
     if d.cvars then rows[#rows+1]=T('SUMMARY_CVARS',count(d.cvars)) end
-    if d.actions then rows[#rows+1]=T('SUMMARY_ACTIONS',count(d.actions)) end
+    if d.actions then
+        rows[#rows+1]=T('SUMMARY_ACTIONS',count(d.actions)-(d.actions.bars and 1 or 0))
+        if d.actions.bars then
+            local shown = {}
+            for index,value in ipairs(d.actions.bars) do if value then shown[#shown+1] = tostring(index+1) end end
+            rows[#rows+1]=T('SUMMARY_BARS',shown[1] and table.concat(shown,', ') or L.NONE)
+        end
+    end
     if d.editmode then rows[#rows+1]=T('SUMMARY_EDITMODE',#d.editmode.layouts) end
+    if d.chat then
+        local used = 0
+        for _,w in ipairs(d.chat.windows) do if w.shown or w.docked then used = used+1 end end
+        rows[#rows+1]=T('SUMMARY_CHAT',used)
+    end
     if type(p.warnings) == 'table' and #p.warnings > 0 then
         rows[#rows+1]='';rows[#rows+1]=L.CAPTURE_NOTES
         for _,warning in ipairs(p.warnings) do if type(warning) == 'string' then rows[#rows+1] = warning end end
@@ -368,6 +407,10 @@ function NS.Inspect(profile)
             add('    '..item.layout)
         end
     end
+    if data.chat then
+        add('');add(L.INSPECT_CHAT)
+        for index,w in ipairs(data.chat.windows) do value(w,'  ',T('INSPECT_CHAT_WINDOW',index)) end
+    end
     if profile.warnings and #profile.warnings>0 then
         add('');add(L.INSPECT_NOTES)
         for _,warning in ipairs(profile.warnings) do add('  '..warning) end
@@ -375,7 +418,7 @@ function NS.Inspect(profile)
     if truncated then rows[#rows+1]='\n'..L.INSPECT_TRUNCATED end
     return table.concat(rows,'\n')
 end
-local ORDER = {'macros','bindings','cvars','actions','editmode','addons'}
+local ORDER = {'macros','bindings','cvars','actions','editmode','chat','addons'}
 -- Dry run: the same comparisons used after a restore, against the live game.
 -- The profile as the player wants it applied: addons unticked in Addon coverage are left out.
 local function tickedAddons(profile)
