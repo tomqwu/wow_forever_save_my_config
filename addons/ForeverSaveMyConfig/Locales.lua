@@ -19,7 +19,7 @@ local enUS = {
     OVERWRITE_PROMPT = 'Replace "%s" with your current settings?\nThe saved profile (%s) is lost. Export it first if you still need it.',
     OVERWRITE_DROPPED = 'These sections are in the saved profile but are not ticked now, so the new save will not contain them:\n%s',
     RENAME = 'Rename', RENAME_TITLE = 'Rename - %s', RENAME_ACTION = 'Rename profile',
-    RENAME_HINT = 'Type the new name, then click Rename profile. The saved settings do not change.',
+    RENAME_HINT = 'Type the new name in the box below, then press Enter or click Rename profile. The saved settings do not change.',
     RENAME_DONE = 'Renamed %s to %s. /reload writes profiles to disk.',
     RENAME_SELECT = 'Select a saved profile to rename. Snapshots cannot be renamed.',
     ERR_RENAME_MISSING = 'That profile no longer exists.',

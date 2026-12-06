@@ -176,7 +176,7 @@ local function sections()
 end
 local function status(value) panel.status:SetText(value); NS.Say(value) end
 local refresh, describe
-local function showDialog(title, content, actionLabel, action, hint)
+local function showDialog(title, content, actionLabel, action, hint, single)
     if not dialog then
         dialog = window('ForeverConfigDialog',840,566,panel,'dialog')
         dialog:SetFrameLevel(panel:GetFrameLevel()+20)
@@ -185,20 +185,31 @@ local function showDialog(title, content, actionLabel, action, hint)
         dialog.hint = text(dialog,'',22,-62,'GameFontHighlightSmall',MUTED); dialog.hint:SetWidth(796)
         dialog.box,dialog.scroll = scrollBox(dialog,22,-96,770,368)
         dialog.error = text(dialog,'',22,-476,'GameFontHighlightSmall'); dialog.error:SetWidth(796)
-        dialog.action = button(dialog,'',22,-520,190,function()
-            local ok,result,after = pcall(dialog.callback,dialog.box:GetText())
+        -- A one-line box for prompts such as Rename: the big box takes Enter as a new line,
+        -- which is not a valid name, so a short answer gets its own field and Enter confirms.
+        dialog.input = edit(dialog,22,-96,796,30); dialog.input:SetMaxLetters(80)
+        local function confirm()
+            if not dialog.callback then return end
+            local value = dialog.single and dialog.input:GetText() or dialog.box:GetText()
+            local ok,result,after = pcall(dialog.callback,value)
             if ok then
                 dialog:Hide(); refresh()
                 if result then status(result) end
                 if after then after() end
             else dialog.error:SetText('|cffff8888'..tostring(result)..'|r');NS.Say(result) end
-        end,true)
-        button(dialog,L.SELECT_ALL,222,-520,130,function() dialog.box:SetFocus(); dialog.box:HighlightText() end)
+        end
+        dialog.action = button(dialog,'',22,-520,190,confirm,true)
+        dialog.input:SetScript('OnEnterPressed',confirm)
+        dialog.input:SetScript('OnEscapePressed',function() dialog:Hide() end)
+        dialog.selectAll = button(dialog,L.SELECT_ALL,222,-520,130,function() dialog.box:SetFocus(); dialog.box:HighlightText() end)
         button(dialog,L.CLOSE,700,-520,118,function() dialog:Hide() end)
     end
     dialog.title:SetText(title); dialog.hint:SetText(hint or L.COPY_HINT)
     dialog.error:SetText(''); dialog.box:SetText(content or ''); dialog.box:ClearFocus(); dialog.scroll:SetVerticalScroll(0)
     dialog.callback = action
+    dialog.single = single and true or false
+    dialog.scroll:SetShown(not single); dialog.selectAll:SetShown(not single); dialog.input:SetShown(single and true or false)
+    dialog.input:SetText(single and content or ''); dialog.input:ClearFocus()
     dialog.action:SetText(actionLabel or ''); dialog.action:SetShown(action ~= nil)
     dialog:Show()
 end
@@ -430,12 +441,12 @@ local function buildActions()
     tip(button(body,L.RENAME,716,-544,76,function()
         local p = mode=='profiles' and current(); if not p then status(L.RENAME_SELECT); return end
         local old = selected
-        -- The dialog's text box holds the current name; whatever it holds on confirm is the new one.
+        -- The one-line box holds the current name; whatever it holds on confirm is the new one.
         showDialog(T('RENAME_TITLE',old),old,L.RENAME_ACTION,function(value)
             local renamed = NS.Rename(old,value); selectProfile(renamed.name)
             return T('RENAME_DONE',old,renamed.name)
-        end,L.RENAME_HINT)
-        dialog.box:SetFocus(); dialog.box:HighlightText()
+        end,L.RENAME_HINT,true)
+        dialog.input:SetFocus(); dialog.input:HighlightText()
     end),L.TIP_RENAME)
     tip(button(body,L.DELETE,798,-544,68,function()
         local p = current(); if not p then status(L.DELETE_SELECT); return end

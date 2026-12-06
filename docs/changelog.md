@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- **Rename has its own name box.** Rename used the large multi-line text box, where pressing Enter added a line break and the name was then refused. It now shows a one-line box holding the current name; press Enter or click **Rename profile** to confirm, Escape to cancel.
+- Tested with mocked client APIs only; the rename window has not been checked in the live game.
+
 ## 0.13.0
 
 - **Three-step guide.** A strip under the header shows the whole flow at all times: back up, restore, finish. The window is taller to make room for it.
