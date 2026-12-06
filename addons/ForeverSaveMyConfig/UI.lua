@@ -275,7 +275,7 @@ refresh = function()
         local drift = driftOf(p)
         panel.detailName:SetText(drift and ALERT..' '..p.name or p.name)
         panel.detailMeta:SetText(T('DETAIL_META',p.source.character,p.source.class,date('%Y-%m-%d %H:%M',p.created),p.source.build))
-        panel.details:SetText(drift and drift..'\n\n'..NS.Summary(p) or NS.Summary(p))
+        panel.details:SetText(drift and drift..'\n\n'..NS.Summary(p,true) or NS.Summary(p,true))
     else
         panel.detailCrest:SetTexture(iconPath)
         panel.detailName:SetText(mode=='snapshots' and L.RECOVERY or L.TITLE)
@@ -482,7 +482,7 @@ local function review()
         local s,labels = sections(),{}
         for _,key in ipairs(NS.Sections) do if s[key] and p.data[key] then labels[#labels+1] = '  '..NS.Labels[key] end end
         if #labels == 0 then labels[1] = '  '..L.NOTHING_TICKED end
-        local parts = {L.REVIEW_STEPS,NS.Summary(p),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
+        local parts = {L.REVIEW_STEPS,NS.Summary(p,true),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
         if s.addons and p.data.addons then parts[#parts+1] = NS.IncludeCaches() and L.REVIEW_CACHES_IN or L.REVIEW_CACHES_OUT end
         if p.source.character ~= NS.CurrentCharacter() then parts[#parts+1] = '\n'..L.DIFFERENT_CHARACTER end
         return table.concat(parts,'\n')

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0
+
+- **Short profile overview.** The box in the middle of the window, and the top of **Review & restore**, now show one line per saved section (key bindings, macros, addon count, game settings, action bars, HUD layouts, chat windows) instead of every addon name and every capture note.
+- **Notes moved to Inspect.** The overview ends with a single line such as "12 note(s) on what was left out. Click Inspect to read them." **Inspect** still lists every addon and every note.
+- Notes about a skipped item no longer start with a Lua file name and line number. Notes in profiles saved earlier keep their old text.
+- Tested with mocked client APIs only; not checked in the live game.
+
 ## 0.19.0
 
 - **Unsaved-difference alert.** When you select a profile saved from the character you are playing, the window compares it with your live setup. If something differs, an alert icon appears next to the profile name and the details open with a line saying how many settings differ.

@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.19.0'
+NS.Version = '0.20.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -172,7 +172,8 @@ function NS.Initialize(db)
     NS.db = db
 end
 local function cleanCaptureError(value)
-    value = tostring(value):gsub('[%c|]', ' ')
+    -- Drop the Lua file and line: it means nothing to a player.
+    value = tostring(value):gsub('[%c|]', ' '):gsub('%S*%.lua:%d+:%s*', '')
     return value:sub(1, 380)
 end
 -- Keep generated notes within what NS.Validate accepts; say so when any are dropped.
@@ -323,8 +324,9 @@ function NS.DefaultProfileName()
     end
     return bestName
 end
-function NS.Summary(p)
-    local rows = {p.name,T('SUMMARY_FROM',p.source.character,p.source.class),T('SUMMARY_CLIENT',p.source.build),
+-- brief: one line per section for the main window and the review; names and notes are in Inspect.
+function NS.Summary(p, brief)
+    local rows = brief and {} or {p.name,T('SUMMARY_FROM',p.source.character,p.source.class),T('SUMMARY_CLIENT',p.source.build),
         T('SUMMARY_SAVED',date('%Y-%m-%d %H:%M',p.created)),''}
     local d = p.data
     if d.bindings then rows[#rows+1]=T('SUMMARY_BINDINGS',count(d.bindings.sets[1]),count(d.bindings.sets[2])) end
@@ -332,7 +334,7 @@ function NS.Summary(p)
     if d.addons then
         rows[#rows+1]=T('SUMMARY_ADDONS',count(d.addons))
         local names = {}; for name in pairs(d.addons) do names[#names+1] = name end; table.sort(names)
-        for _,name in ipairs(names) do rows[#rows+1]=T('SUMMARY_ADDON_VARS',name,count(d.addons[name].variables)) end
+        if not brief then for _,name in ipairs(names) do rows[#rows+1]=T('SUMMARY_ADDON_VARS',name,count(d.addons[name].variables)) end end
     end
     if d.cvars then rows[#rows+1]=T('SUMMARY_CVARS',count(d.cvars)) end
     if d.actions then
@@ -350,7 +352,9 @@ function NS.Summary(p)
         for _,w in ipairs(d.chat.windows) do if w.shown or w.docked then used = used+1 end end
         rows[#rows+1]=T('SUMMARY_CHAT',used)
     end
-    if type(p.warnings) == 'table' and #p.warnings > 0 then
+    if brief and type(p.warnings) == 'table' and #p.warnings > 0 then
+        rows[#rows+1]='';rows[#rows+1]=T('SUMMARY_NOTES',#p.warnings)
+    elseif type(p.warnings) == 'table' and #p.warnings > 0 then
         rows[#rows+1]='';rows[#rows+1]=L.CAPTURE_NOTES
         for _,warning in ipairs(p.warnings) do if type(warning) == 'string' then rows[#rows+1] = warning end end
     end

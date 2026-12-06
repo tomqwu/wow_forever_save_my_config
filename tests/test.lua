@@ -736,7 +736,15 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     local mx,my=mini.point[4],mini.point[5]
     assert(math.abs(math.sqrt(mx*mx+my*my)-104)<0.01)
     mini.scripts.OnMouseDown();mini.scripts.OnClick();assert(ForeverConfigWindow.shown)
-    assert(ForeverConfigWindow.details:GetText():find('Default local',1,true))
+    assert(ForeverConfigWindow.detailName.content:find('Default local',1,true))
+    -- The middle box is a short overview: no addon names, and the notes are one line pointing to Inspect.
+    do local shown,p=ForeverConfigWindow.details:GetText(),NS.db.profiles['Default local']
+        assert(not shown:find('Default local',1,true) and not shown:find('Capture notes',1,true))
+        assert(shown:find(NS.Summary(p,true),1,true) and not NS.Summary(p,true):find('variables)',1,true))
+        table.insert(p.warnings,'Skipped something long'); assert(NS.Summary(p,true):find('note(s) on what was left out. Click Inspect',1,true))
+        assert(NS.Summary(p):find('Skipped something long',1,true) and NS.Inspect(p):find('Skipped something long',1,true))
+        table.remove(p.warnings)
+    end
     ForeverConfigWindow:Hide();cursorX,cursorY=0,104
     mini.scripts.OnMouseDown();mini.scripts.OnDragStart(mini)
     assert(math.abs(NS.db.ui.minimapAngle-90)<0.01 and mini.scripts.OnUpdate)
