@@ -724,6 +724,12 @@ local function click(label)
     for i=#objects,1,-1 do local w=objects[i]; if w.kind=='Button' and w.content==label and w.shown then w.scripts.OnClick(w);return end end
     error('Missing button '..label)
 end
+function panelText()
+    local w,parts=ForeverConfigWindow,{}
+    parts[1]=w.alert.shown and w.alert.content or ''
+    for _,cell in ipairs(w.cells) do if cell.title.shown then parts[#parts+1]=cell.title.content..': '..cell.value.content end end
+    return table.concat(parts,'\n')
+end
 test('GUI smoke: save, select, export, import, coverage, review, cancel, recovery',function()
     reset();NS.db.ui.positions.main={point='INVALID',relativePoint='CENTER',x=0,y=0}
     NS.Save('Default local',{cvars=true})
@@ -738,9 +744,12 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     mini.scripts.OnMouseDown();mini.scripts.OnClick();assert(ForeverConfigWindow.shown)
     assert(ForeverConfigWindow.detailName.content:find('Default local',1,true))
     -- The middle box is a short overview: no addon names, and the notes are one line pointing to Inspect.
-    do local shown,p=ForeverConfigWindow.details:GetText(),NS.db.profiles['Default local']
+    do local shown,p=panelText(),NS.db.profiles['Default local']
         assert(not shown:find('Default local',1,true) and not shown:find('Capture notes',1,true))
-        assert(shown:find(NS.Summary(p,true),1,true) and not NS.Summary(p,true):find('variables)',1,true))
+        assert(shown:find('KEY BINDINGS',1,true) and shown:find('MACROS',1,true) and shown:find('LEFT OUT',1,true))
+        assert(not ForeverConfigWindow.help.shown and not NS.Summary(p,true):find('variables)',1,true))
+        local rows=NS.Overview(p); assert(#rows==8 and rows[1].key=='bindings' and rows[8].key=='notes')
+        local had=p.data.macros; p.data.macros=nil; assert(NS.Overview(p)[2].value==nil); p.data.macros=had
         table.insert(p.warnings,'Skipped something long'); assert(NS.Summary(p,true):find('note(s) on what was left out. Click Inspect',1,true))
         assert(NS.Summary(p):find('Skipped something long',1,true) and NS.Inspect(p):find('Skipped something long',1,true))
         table.remove(p.warnings)
@@ -890,7 +899,7 @@ test('GUI: rename dialog renames the selected profile, quick start opens, snapsh
         if w.kind=='Button' and w.shown and w.key==other then w.scripts.OnClick(w) end
     end
     assert(ForeverConfigWindow.detailName:GetText()==other and ForeverConfigWindow.name:GetText()==other,'clicking a profile fills the name box')
-    click('Quick start'); assert(ForeverConfigDialog.shown and ForeverConfigDialog.box:GetText():find('SAVE YOUR SETUP',1,true))
+    click('Quick start'); assert(ForeverConfigGuide.shown); click('All details'); assert(not ForeverConfigGuide.shown and ForeverConfigDialog.shown and ForeverConfigDialog.box:GetText():find('SAVE YOUR SETUP',1,true))
     click('Close'); click('Snapshots'); click('Rename')
     assert(not ForeverConfigDialog.shown and ForeverConfigWindow.status:GetText():find('Snapshots cannot be renamed',1,true))
     click('Profiles')
@@ -915,7 +924,8 @@ test('GUI guide: three steps, button hints and what a restore does',function()
     click('Profiles'); click('Review & restore')
     local review=ForeverConfigDialog.box:GetText()
     assert(review:find('WHAT HAPPENS WHEN YOU CLICK APPLY SELECTED',1,true)==1 and review:find('PREVIEW',1,true))
-    click('Close'); click('Quick start')
+    click('Close'); click('Quick start'); assert(ForeverConfigGuide.shown); click('Got it'); assert(not ForeverConfigGuide.shown)
+    click('Quick start'); click('All details')
     assert(not ForeverConfigDialog.checks.macros.shown and ForeverConfigDialog.selectAll.shown,'only the review shows section checkboxes')
     assert(ForeverConfigDialog.box:GetText():find('WHAT TO EXPECT',1,true)); click('Close')
 end)
@@ -1034,24 +1044,26 @@ test('HUD layouts: capture, merge restore, active layout, limits, preview and ro
 end)
 test('difference alert: yellow for a few unsaved changes, red for many, none for other characters',function()
     reset(); cvars.autoLootDefault='1'; local p=NS.Save('Drift',{cvars=true})
-    p=NS.db.profiles.Drift; assert(NS.Drift(p)==nil,'a fresh save has no gap')
+    p=NS.db.profiles.Drift; assert(NS.Drift(p)==0,'a fresh save has no gap')
     ForeverConfigWindow:Hide(); NS.OpenUI(); click('Profiles')
     local w=ForeverConfigWindow
-    assert(w.detailName.content=='Drift' and not w.details:GetText():find('not backed up',1,true))
+    assert(w.detailName.content=='Drift' and not panelText():find('not backed up',1,true) and panelText():find('Matches your current setup',1,true)
+        and panelText():find('GAME SETTINGS: ',1,true) and panelText():find('MACROS: not in this profile',1,true))
     cvars.autoLootDefault='0'
     local count,large=NS.Drift(p); assert(count==1 and large==false)
     w:Hide(); NS.OpenUI()
     assert(w.detailName.content:find('Alert',1,true) and w.detailName.content:find('Drift',1,true))
-    assert(w.details:GetText():find('1 setting(s) changed since this profile was saved',1,true))
+    assert(panelText():find('1 setting(s) changed since this save',1,true))
     local limit=NS.DriftLarge; NS.DriftLarge=1
     count,large=NS.Drift(p); assert(count==1 and large==true)
     w:Hide(); NS.OpenUI()
-    assert(w.details:GetText():find('another profile may have been applied',1,true))
+    assert(panelText():find('Another profile may be applied',1,true))
     NS.DriftLarge=limit
     local who=p.source.character; p.source.character='Someone-Else'
     assert(NS.Drift(p)==nil,'profiles of other characters are not compared'); p.source.character=who
     cvars.autoLootDefault='1'; w:Hide(); NS.OpenUI()
-    assert(w.detailName.content=='Drift' and NS.Drift(p)==nil)
+    assert(w.detailName.content=='Drift' and NS.Drift(p)==0)
+    click('Snapshots'); assert(w.help.shown and not w.alert.shown and not w.cells[1].title.shown); click('Profiles')
 end)
 test('oversized addon data: the largest values are left out with a note instead of failing the save',function()
     reset(); local C=NS.Codec; local limit=C.maxNodes

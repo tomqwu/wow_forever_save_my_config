@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.0
+
+- **Profile panel instead of a text box.** The middle of the window no longer scrolls. It is a fixed panel with one labelled cell per category: key bindings, macros, addon data, game settings, action bars, HUD layouts, chat windows, and what was left out. A category the profile does not hold is greyed as "not in this profile".
+- **Status line.** The top line of the panel says whether the profile matches your live setup (green), has a few unsaved changes (yellow) or differs a lot (red). The messages are shorter so they fit on one line. Profiles of other characters and snapshots show no status.
+- Full lists, addon names and notes are still under **Inspect**.
+- **Quick start is a diagram.** It shows three flows of four steps each (back up, restore, move to another account or computer) as boxes with icons and arrows, plus one line of key facts. The previous long text is under **All details**.
+- Tested with mocked client APIs only; the panel layout, the diagram and its icons have not been checked in the live game.
+
 ## 0.20.1
 
 - **Saving no longer fails with "Data is too complex".** One profile can hold 400,000 values or 8 MiB. With many addons registered and addon caches included, everything together could pass that limit and the whole save was refused. Now the largest addon values are left out until the profile fits, each with a "NOT saved" note naming the addon and variable. Everything else is saved.

@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.20.1'
+NS.Version = '0.21.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -359,6 +359,31 @@ function NS.DefaultProfileName()
     end
     return bestName
 end
+-- One short row per section for the panel in the main window. A section the profile lacks has no value.
+function NS.Overview(p)
+    local d, rows = p.data, {}
+    local function add(key, value) rows[#rows+1] = {key=key, title=L['OV_T_'..key:upper()], value=value or nil} end
+    add('bindings', d.bindings and T('OV_BINDINGS',count(d.bindings.sets[1]),count(d.bindings.sets[2])))
+    add('macros', d.macros and T('OV_MACROS',#d.macros))
+    add('addons', d.addons and T('OV_ADDONS',count(d.addons)))
+    add('cvars', d.cvars and T('OV_CVARS',count(d.cvars)))
+    local actions
+    if d.actions then
+        actions = T('OV_ACTIONS',count(d.actions)-(d.actions.bars and 1 or 0)-(d.actions.pet and 1 or 0))
+        local shown = {}
+        for index,value in ipairs(d.actions.bars or {}) do if value then shown[#shown+1] = tostring(index+1) end end
+        if shown[1] then actions = actions..', '..T('OV_BARS',table.concat(shown,' ')) end
+        if d.actions.pet then actions = actions..', '..L.OV_PET end
+    end
+    add('actions', actions)
+    add('editmode', d.editmode and T('OV_EDITMODE',#d.editmode.layouts))
+    local used = 0
+    for _,w in ipairs(d.chat and d.chat.windows or {}) do if w.shown or w.docked then used = used+1 end end
+    add('chat', d.chat and T('OV_CHAT',used))
+    local notes = type(p.warnings) == 'table' and #p.warnings or 0
+    add('notes', notes > 0 and T('OV_NOTES',notes) or L.OV_NOTES_NONE)
+    return rows
+end
 -- brief: one line per section for the main window and the review; names and notes are in Inspect.
 function NS.Summary(p, brief)
     local rows = brief and {} or {p.name,T('SUMMARY_FROM',p.source.character,p.source.class),T('SUMMARY_CLIENT',p.source.build),
@@ -534,7 +559,7 @@ function NS.Drift(profile)
     local sections = {}
     for _,key in ipairs(NS.Sections) do sections[key] = key ~= 'addons' end
     local ok, audit = pcall(NS.Preview, profile, sections)
-    if not ok or audit.count == 0 then return nil end
+    if not ok then return nil end
     return audit.count, audit.count >= NS.DriftLarge
 end
 function NS.PreviewText(profile, sections)

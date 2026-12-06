@@ -243,15 +243,18 @@ function describe(p)
 end
 -- The comparison is cached per profile table; anything that may change the live setup clears it.
 local ALERT = '|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16|t'
-local driftProfile, driftText
+local driftProfile, driftText, driftAlert
 local function driftOf(p)
     if mode ~= 'profiles' then return nil end
     if driftProfile ~= p then
         local count, large = NS.Drift(p)
         driftProfile = p
-        driftText = count and (large and '|cffff6060' or '|cffffd060')..ALERT..' '..T(large and 'DRIFT_LARGE' or 'DRIFT_SMALL',count)..'|r' or nil
+        driftAlert = count ~= nil and count > 0
+        if not count then driftText = nil
+        elseif count == 0 then driftText = '|cff78dbbd'..L.DRIFT_NONE..'|r'
+        else driftText = (large and '|cffff6060' or '|cffffd060')..ALERT..' '..T(large and 'DRIFT_LARGE' or 'DRIFT_SMALL',count)..'|r' end
     end
-    return driftText
+    return driftText, driftAlert
 end
 refresh = function()
     if not panel then return end
@@ -274,19 +277,28 @@ refresh = function()
     panel.empty:SetShown(#list==0)
     panel.empty:SetText(mode=='snapshots' and L.EMPTY_SNAPSHOTS or L.EMPTY_PROFILES)
     local p = current()
+    local overview = p and NS.Overview(p)
+    panel.help:SetShown(not p); panel.alert:SetShown(p ~= nil)
+    for i,cell in ipairs(panel.cells) do
+        local row = overview and overview[i]
+        cell.title:SetShown(row ~= nil); cell.value:SetShown(row ~= nil)
+        if row then
+            local shade = row.value and 1 or 0.5
+            cell.title:SetText(row.title); cell.value:SetText(row.value or L.OV_ABSENT); cell.value:SetTextColor(shade,shade,shade)
+        end
+    end
     if p then
         panel.detailCrest:SetTexture(crest(p.source.class))
-        local drift = driftOf(p)
-        panel.detailName:SetText(drift and ALERT..' '..p.name or p.name)
+        local drift, alert = driftOf(p)
+        panel.detailName:SetText(alert and ALERT..' '..p.name or p.name)
+        panel.alert:SetText(drift or '')
         panel.detailMeta:SetText(T('DETAIL_META',p.source.character,p.source.class,date('%Y-%m-%d %H:%M',p.created),p.source.build))
-        panel.details:SetText(drift and drift..'\n\n'..NS.Summary(p,true) or NS.Summary(p,true))
     else
         panel.detailCrest:SetTexture(iconPath)
         panel.detailName:SetText(mode=='snapshots' and L.RECOVERY or L.TITLE)
         panel.detailMeta:SetText(L.SELECT_PROFILE)
-        panel.details:SetText(mode=='snapshots' and L.SNAPSHOT_HELP or L.EMPTY_DETAILS)
+        panel.help:SetText(mode=='snapshots' and L.SNAPSHOT_HELP or L.EMPTY_DETAILS)
     end
-    panel.details:ClearFocus()
     panel.caches:SetChecked(NS.IncludeCaches())
     if panel.minimapCheck then panel.minimapCheck:SetChecked(not NS.db.ui.minimapHidden) end
 end
@@ -381,6 +393,42 @@ function checkbox(parent, label, x, y, onClick)
     check.label = text(parent,label,x+28,y-5,'GameFontHighlightSmall')
     return check
 end
+-- Quick start as a diagram: three flows of four steps, each a box with an icon. The long text
+-- stays one click away under "All details".
+local guide
+local QS_ICONS = {
+    {'INV_Misc_Gear_01','INV_Misc_Note_01','INV_Misc_Bag_10','INV_Letter_15'},
+    {'INV_Misc_Book_09','INV_Misc_Spyglass_03','Spell_Holy_Resurrection','Spell_Nature_TimeStop'},
+    {'INV_Letter_15','INV_Scroll_03','INV_Letter_17','INV_Misc_Spyglass_03'},
+}
+local function showGuide()
+    if not guide then
+        guide = window('ForeverConfigGuide',840,524,panel)
+        guide:SetFrameLevel(panel:GetFrameLevel()+20)
+        text(guide,L.QUICK_START,22,-18,'GameFontNormalLarge',GOLD)
+        divider(guide,18,-42,804)
+        for row = 1,3 do
+            local top = -56-(row-1)*128
+            heading(guide,L['QS_ROW'..row],22,top)
+            for step = 1,4 do
+                local x = 22+(step-1)*204
+                local box = card(guide,x,top-18,184,96)
+                local icon = box:CreateTexture(nil,'ARTWORK'); icon:SetPoint('TOPLEFT',10,-10); icon:SetSize(36,36)
+                icon:SetTexture('Interface\\Icons\\'..QS_ICONS[row][step])
+                text(box,tostring(step),56,-14,'GameFontNormalHuge',GOLD)
+                local label = text(box,L['QS_'..row..'_'..step],10,-54,'GameFontHighlightSmall')
+                label:SetWidth(166); label:SetHeight(36); label:SetJustifyV('TOP')
+                if step < 4 then text(guide,'>',x+188,top-56,'GameFontNormalLarge',GOLD) end
+            end
+        end
+        text(guide,L.QS_FACTS,22,-442,'GameFontHighlightSmall',MUTED):SetWidth(796)
+        button(guide,L.QS_MORE,22,-480,160,function()
+            guide:Hide(); showDialog(L.QUICK_START,L.QUICK_START_BODY,nil,nil,L.QUICK_START_HINT)
+        end)
+        button(guide,L.QS_CLOSE,700,-480,118,function() guide:Hide() end,true)
+    end
+    guide:Show()
+end
 local function buildHeader()
     local crestFrame = CreateFrame('Frame',nil,panel)
     crestFrame:SetSize(86,86); crestFrame:SetPoint('TOPLEFT',14,-8)
@@ -391,9 +439,7 @@ local function buildHeader()
     text(panel,L.TITLE,112,-36,'GameFontNormalLarge',GOLD)
     local who = NS.CurrentCharacter()
     text(panel,T('HEADER_SUBTITLE',who,NS.Version),112,-62,'GameFontHighlightSmall',MUTED)
-    tip(button(panel,L.QUICK_START,584,-22,128,function()
-        showDialog(L.QUICK_START,L.QUICK_START_BODY,nil,nil,L.QUICK_START_HINT)
-    end),L.QUICK_START_HINT)
+    tip(button(panel,L.QUICK_START,584,-22,128,function() showGuide() end),L.QUICK_START_HINT)
     button(panel,L.RESET_LAYOUT,722,-22,128,function()
         NS.db.ui.positions={}
         restorePosition(panel)
@@ -456,7 +502,17 @@ local function buildDetails()
     panel.detailName = text(head,'',70,-12,'GameFontNormalLarge',GOLD); panel.detailName:SetWidth(546); panel.detailName:SetWordWrap(false)
     panel.detailMeta = text(head,'',70,-38,'GameFontHighlightSmall',MUTED); panel.detailMeta:SetWidth(546); panel.detailMeta:SetWordWrap(false)
     heading(body,L.PROFILE_DETAILS,336,-194)
-    panel.details = scrollBox(body,334,-210,604,122)
+    -- A fixed panel, not a scrolling text box: one status line, then a cell per saved section.
+    local box = card(body,334,-210,628,126)
+    panel.alert = text(box,'',12,-8,'GameFontHighlightSmall'); panel.alert:SetWidth(604); panel.alert:SetHeight(24); panel.alert:SetJustifyV('TOP')
+    panel.help = text(box,'',12,-8,'GameFontHighlightSmall',MUTED); panel.help:SetWidth(604); panel.help:SetHeight(112); panel.help:SetJustifyV('TOP')
+    panel.cells = {}
+    for i = 1,8 do
+        local x,y = 12+((i-1)%3)*204,-36-math.floor((i-1)/3)*30
+        local cell = {title=text(box,'',x,y,'GameFontNormalSmall',GOLD), value=text(box,'',x,y-13,'GameFontHighlightSmall')}
+        cell.title:SetWidth(198); cell.title:SetWordWrap(false); cell.value:SetWidth(198); cell.value:SetWordWrap(false)
+        panel.cells[i] = cell
+    end
 end
 local function buildSections()
     local box = card(body,334,-344,628,132)
