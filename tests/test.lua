@@ -1053,4 +1053,25 @@ test('difference alert: yellow for a few unsaved changes, red for many, none for
     cvars.autoLootDefault='1'; w:Hide(); NS.OpenUI()
     assert(w.detailName.content=='Drift' and NS.Drift(p)==nil)
 end)
+test('oversized addon data: the largest values are left out with a note instead of failing the save',function()
+    reset(); local C=NS.Codec; local limit=C.maxNodes
+    local _,base=C.Pack(NS.Capture('Base',all)); local _,addonBase=C.Pack(NS.Capture('Base',{addons=true}))
+    NS.Registry.Example.BigA='account'; NS.Registry.Example.BigB='account'
+    BigA={}; for i=1,300 do BigA[i]={i} end; BigB={}; for i=1,200 do BigB[i]=i end
+    C.maxNodes=base+1400 -- Each value fits alone (about 900 and 400 nodes with keys); both together do not.
+    local ok,p=pcall(NS.Save,'Fit',all); C.maxNodes=limit; assert(ok,tostring(p))
+    local vars=p.data.addons.Example.variables
+    assert(not vars.BigA and vars.BigB and vars.ExampleDB and p.data.bindings,'only the largest value is dropped')
+    assert(table.concat(p.warnings,'\n'):find('NOT saved: Example / BigA. All addon data together is too large',1,true))
+    -- A recovery snapshot keeps what the restore will overwrite and drops other values first.
+    local only=NS.Capture('Only A',{addons=true}); only.data.addons.Example.variables.BigB=nil
+    only.data.addons.Example.variables.ExampleDB=nil; only.data.addons.Example.variables.ExampleChar=nil
+    BigA[1]={99}; C.maxNodes=addonBase+1400
+    local done,err=pcall(NS.Restore,only,{addons=true}); C.maxNodes=limit; assert(done,tostring(err))
+    local kept=NS.LatestRecovery().data.addons.Example.variables
+    assert(kept.BigA and kept.BigA.value[1][1]==99 and not kept.BigB,'the value being overwritten is the one backed up')
+    -- With no addon data to leave out, the limit still refuses the save.
+    C.maxNodes=5; local refused=not pcall(NS.Capture,'None',{cvars=true}); C.maxNodes=limit; assert(refused)
+    BigA=nil; BigB=nil
+end)
 print(tests..' Lua tests passed (mocked client; no live-game validation).')

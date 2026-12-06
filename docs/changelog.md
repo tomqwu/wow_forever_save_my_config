@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.1
+
+- **Saving no longer fails with "Data is too complex".** One profile can hold 400,000 values or 8 MiB. With many addons registered and addon caches included, everything together could pass that limit and the whole save was refused. Now the largest addon values are left out until the profile fits, each with a "NOT saved" note naming the addon and variable. Everything else is saved.
+- To make room for a value that was left out, untick addons you do not need in **Addon coverage** or turn off **Include addon caches**.
+- A recovery snapshot taken before a restore keeps the values that restore is about to overwrite and leaves out others first. If one of those still cannot be kept, the restore is refused as before rather than overwriting data it could not back up.
+- Error messages in dialogs and chat no longer start with a Lua file name and line number.
+- Tested with mocked client APIs only; not checked in the live game.
+
 ## 0.20.0
 
 - **Short profile overview.** The box in the middle of the window, and the top of **Review & restore**, now show one line per saved section (key bindings, macros, addon count, game settings, action bars, HUD layouts, chat windows) instead of every addon name and every capture note.

@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.20.0'
+NS.Version = '0.20.1'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,
@@ -191,7 +191,41 @@ local function shortName(name)
     -- Cut on a UTF-8 boundary so the stored name stays readable.
     return (name:sub(1, 80):gsub('[\192-\255][\128-\191]*$', ''))
 end
-function NS.Capture(name, sections, requireAll)
+-- All addon data together can exceed what one profile may hold. Leave out the largest variables,
+-- with a note for each, instead of failing the whole save. keep(addon, name) marks variables that
+-- go last: a recovery snapshot needs the ones the restore is about to overwrite.
+local function fitAddons(profile, keep)
+    local ok, err = pcall(C.Pack, profile)
+    if ok then return end
+    local addons = profile.data.addons
+    if not addons then error(err, 0) end
+    local list, bytes, nodes = {}, 0, 0
+    for addon, entry in pairs(addons) do
+        for name, saved in pairs(entry.variables) do
+            local packed, size = C.Pack(saved.value)
+            list[#list+1] = {addon=addon, name=name, bytes=#packed, nodes=size, keep=keep and keep(addon,name) and true or false}
+            bytes, nodes = bytes+#packed, nodes+size
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.keep ~= b.keep then return b.keep end
+        if a.nodes ~= b.nodes then return a.nodes > b.nodes end
+        if a.addon ~= b.addon then return a.addon < b.addon end
+        return a.name < b.name
+    end)
+    local index = 0
+    local function drop()
+        index = index+1
+        local item = list[index]; if not item then return false end
+        addons[item.addon].variables[item.name] = nil
+        bytes, nodes = bytes-item.bytes, nodes-item.nodes
+        table.insert(profile.warnings, 1, T('ADDON_VAR_TOO_BIG',item.addon,item.name))
+        return true
+    end
+    while (nodes > C.maxNodes*0.9 or bytes > C.maxBytes*0.9) and drop() do end
+    while not pcall(C.Pack, profile) do if not drop() then error(err, 0) end end
+end
+function NS.Capture(name, sections, requireAll, keep)
     NS.OutOfCombat()
     local _, class = UnitClass('player')
     local version, build = GetBuildInfo()
@@ -208,6 +242,7 @@ function NS.Capture(name, sections, requireAll)
         end
     end
     ensure(next(profile.data), 'ERR_NOTHING_CAPTURED')
+    fitAddons(profile, keep)
     boundNotes(profile.warnings, MAX_NOTES-1) -- Leave room for the note added on import.
     NS.Validate(profile)
     C.Pack(profile) -- Fail before changing the saved database if aggregate data exceeds limits.
@@ -549,7 +584,10 @@ function NS.Restore(profile, sections)
     end
     if preCount==0 then report[#report+1]=L.PRECHECK_OK
     elseif preCount>preLines then report[#report+1]=T('PRECHECK_MORE',preCount-preLines) end
-    local backup = NS.Capture(shortName(T('RECOVERY_NAME',profile.name)), selected, true)
+    local backup = NS.Capture(shortName(T('RECOVERY_NAME',profile.name)), selected, true, function(addon, name)
+        local entry = selected.addons and profile.data.addons[addon]
+        return entry and entry.variables[name] ~= nil
+    end)
     backup.recovery = true
     -- Never overwrite addon data unless its current value was safely captured.
     if selected.addons then

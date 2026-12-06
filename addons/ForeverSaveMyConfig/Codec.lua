@@ -45,7 +45,7 @@ function C.Pack(value)
         else error('Unsupported saved value: '..t) end
     end
     walk(value, 0)
-    return table.concat(chunks)
+    return table.concat(chunks), nodes
 end
 function C.Unpack(s)
     assert(type(s) == 'string' and #s <= C.maxBytes, 'Invalid data size.')

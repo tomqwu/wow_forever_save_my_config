@@ -206,7 +206,11 @@ local function showDialog(title, content, actionLabel, action, hint, single, pic
                 driftProfile = nil; dialog:Hide(); refresh()
                 if result then status(result) end
                 if after then after() end
-            else dialog.error:SetText('|cffff8888'..tostring(result)..'|r');NS.Say(result) end
+            else
+                -- A raw Lua error starts with a file and line that mean nothing to a player.
+                result = tostring(result):gsub('^%S*%.lua:%d+:%s*','')
+                dialog.error:SetText('|cffff8888'..result..'|r');NS.Say(result)
+            end
         end
         dialog.action = button(dialog,'',22,-520,190,confirm,true)
         dialog.input:SetScript('OnEnterPressed',confirm)
