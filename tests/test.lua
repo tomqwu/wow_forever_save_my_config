@@ -1200,14 +1200,23 @@ test('language: the saved choice replaces the client language, labels follow, ba
     NS.db.ui.language='zhTW'; NS.Initialize(NS.db); assert(NS.L.EXPORT=='匯出')
     NS.db.ui.language='deDE'; NS.Initialize(NS.db)
     assert(NS.db.ui.language==nil and NS.Language=='auto' and NS.L.EXPORT=='Export')
-    -- The header button steps through the choices and asks for a reload.
+    -- The header button steps through the choices and rebuilds the window in the new language.
     ForeverConfigWindow:Hide(); NS.OpenUI()
-    local b=ForeverConfigWindow.language; assert(b.content=='Language: Auto')
-    b.scripts.OnClick(b); assert(NS.db.ui.language=='enUS' and b.content=='Language: English')
-    b.scripts.OnClick(b); assert(NS.db.ui.language=='zhCN' and b.content:find('简体中文',1,true) and NS.L.EXPORT=='Export')
-    b.scripts.OnClick(b); assert(NS.db.ui.language=='zhTW')
-    b.scripts.OnClick(b); assert(NS.db.ui.language==nil and b.content=='Language: Auto')
-    assert(ForeverConfigWindow.status.content:find('Reload UI to apply',1,true))
+    local first=ForeverConfigWindow; local b=first.language; assert(b.content=='Language: Auto')
+    first.name:SetText('Typed by me')
+    b.scripts.OnClick(b)
+    local second=ForeverConfigWindow
+    assert(second~=first and not first.shown and second.shown and NS.db.ui.language=='enUS' and second.language.content=='Language: English')
+    assert(second.name:GetText()=='Typed by me' and second.status.content=='Language set to English.')
+    b=second.language; b.scripts.OnClick(b)
+    local third=ForeverConfigWindow
+    assert(NS.db.ui.language=='zhCN' and NS.L.EXPORT=='导出' and third.language.content:find('简体中文',1,true))
+    assert(NS.L.QUICK_START~='Quick start'); click(NS.L.QUICK_START); assert(ForeverConfigGuide.shown); click('知道了'); assert(not ForeverConfigGuide.shown)
+    assert(next(NS.db.profiles)==nil or ForeverConfigWindow.cells[1].title.content==NS.Locales.zhCN.OV_T_BINDINGS)
+    b=third.language; b.scripts.OnClick(b); assert(NS.db.ui.language=='zhTW' and NS.L.EXPORT=='匯出')
+    b=ForeverConfigWindow.language; b.scripts.OnClick(b)
+    assert(NS.db.ui.language==nil and NS.L.EXPORT=='Export' and ForeverConfigWindow.language.content=='Language: Auto')
+    click('Quick start'); assert(ForeverConfigGuide.shown); click('Got it')
 end)
 test('addons on/off: saved per character, restored with a rollback, never touches this addon',function()
     reset(); NS.db.recoveries={}; NS.pendingAddons=nil; NS.db.staged=nil

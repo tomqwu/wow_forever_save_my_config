@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.3
+
+- **The Language button applies at once.** Clicking it used to change nothing until **Reload UI**, which looked broken. The window is now rebuilt in the new language on the click; the name you typed and the selected profile are kept. The minimap button's tooltip follows after the next reload.
+- First check in the live game: the 0.26.1 window, its profile panel and the Language button were seen working on a Forever client. Chinese text is drawn in the client's fallback font, which is larger than the English font.
+- The rebuild is tested with mocked client APIs only.
+
 ## 0.26.2
 
 - The green status line now reads "Matches your current setup." The note "(addon data is not compared)" is gone: it read as if addon data was missing from the profile, which it is not. The status still leaves addon data out of the comparison, because addons rewrite their own data constantly; **Review & restore** shows how addon data differs.

@@ -1,6 +1,6 @@
 local _, NS = ...
 local L,T=NS.L,NS.Text
-local panel, body, dialog, coverage = nil, nil, nil, nil
+local panel, body, dialog, coverage, guide = nil, nil, nil, nil, nil
 -- The cards below the header live in `body`, which sits under the three-step guide strip.
 local GUIDE_HEIGHT = 54
 local mode, selected, page = 'profiles', nil, 1
@@ -397,7 +397,6 @@ function checkbox(parent, label, x, y, onClick)
 end
 -- Quick start as a diagram: three flows of four steps, each a box with an icon. The long text
 -- stays one click away under "All details".
-local guide
 local QS_ICONS = {
     {'INV_Misc_Gear_01','INV_Misc_Note_01','INV_Misc_Bag_10','INV_Letter_15'},
     {'INV_Misc_Book_09','INV_Misc_Spyglass_03','Spell_Holy_Resurrection','Spell_Nature_TimeStop'},
@@ -442,14 +441,25 @@ local function buildHeader()
     local who = NS.CurrentCharacter()
     text(panel,T('HEADER_SUBTITLE',who,NS.Version),112,-62,'GameFontHighlightSmall',MUTED)
     tip(button(panel,L.QUICK_START,584,-22,128,function() showGuide() end),L.QUICK_START_HINT)
-    -- The window keeps its current language until the reload; the button shows the new choice.
+    -- The language applies at once: the window is rebuilt, because its texts are set when it is built.
     local function languageName(code) return NS.LanguageNames[code] or L.LANGUAGE_AUTO end
     panel.language = button(panel,T('LANGUAGE',languageName(NS.db.ui.language)),426,-22,150,function(self)
         local order,current = NS.LanguageOrder,NS.db.ui.language or 'auto'
         local nextCode = order[1]
         for index,code in ipairs(order) do if code == current then nextCode = order[index % #order + 1] end end
+        if NS.activeJob then status(L.BUSY); return end
         NS.db.ui.language = nextCode ~= 'auto' and nextCode or nil
-        self:SetText(T('LANGUAGE',languageName(nextCode)))
+        NS.SetLanguage(NS.db.ui.language)
+        -- Frames cannot be destroyed, so the old window is hidden for good and a new one takes its place.
+        local old, typed, suggested = panel, panel.name:GetText(), panel.suggested
+        old:Hide()
+        if dialog then dialog:Hide() end
+        if coverage then coverage:Hide() end
+        if guide then guide:Hide() end
+        panel, body, dialog, coverage, guide, driftProfile = nil, nil, nil, nil, nil, nil
+        for _,list in ipairs({checks,rows,tabs}) do for key in pairs(list) do list[key] = nil end end
+        NS.OpenUI()
+        panel.name:SetText(typed); panel.suggested = suggested
         status(T('LANGUAGE_SET',languageName(nextCode)))
     end)
     tip(panel.language,L.TIP_LANGUAGE)
