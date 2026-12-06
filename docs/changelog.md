@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+- **Three-step guide.** A strip under the header shows the whole flow at all times: back up, restore, finish. The window is taller to make room for it.
+- **Clearer button names.** **Save** is now **Save current setup**, **Review restore** is **Review & restore**, and **Reload** is **Reload UI**. **Reload UI** only reloads the interface; it never applies a profile.
+- **Button hints.** Hovering a button shows what it does and whether it changes anything in the game.
+- **What a restore will do.** The restore preview now opens with the steps that follow **Apply selected**: the recovery snapshot, which sections are written, the result report and the reload.
+- **Restore result.** After **Apply selected** the result opens by itself, with a **Reload UI now** button and a note on how to undo from **Snapshots**. It is the same text as **Last restore report**.
+- **Quick start** gained a "What to expect" part, and the message after saving says how to bring the profile back.
+- Tested with mocked client APIs only; the taller window, the guide strip and the tooltips have not been checked in the live game.
+
 ## 0.12.0
 
 - **HUD layouts (Edit Mode).** A new section saves your own Edit Mode layouts, both account and character ones, and which layout is active. Each layout is stored as the client's own export text.

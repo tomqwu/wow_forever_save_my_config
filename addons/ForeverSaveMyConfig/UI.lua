@@ -1,6 +1,8 @@
 local _, NS = ...
 local L,T=NS.L,NS.Text
-local panel, dialog = nil, nil
+local panel, body, dialog = nil, nil, nil
+-- The cards below the header live in `body`, which sits under the three-step guide strip.
+local GUIDE_HEIGHT = 54
 local mode, selected, page = 'profiles', nil, 1
 local checks, rows, tabs = {}, {}, {}
 local ROWS = 8
@@ -68,6 +70,18 @@ local function button(parent, value, x, y, width, fn, primary)
     border(b, primary and GOLD or GOLD_DIM, primary and 0.95 or 0.7)
     fill(b, {GOLD[1],GOLD[2],GOLD[3],0.14}, 'HIGHLIGHT')
     b:SetText(value); b:SetScript('OnClick', fn)
+    return b
+end
+-- Hovering a button says what it does, so nobody has to guess from the label.
+local function tip(b, body_)
+    b:SetScript('OnEnter',function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,'ANCHOR_TOP')
+        GameTooltip:SetText(self:GetText(),GOLD[1],GOLD[2],GOLD[3])
+        GameTooltip:AddLine(body_,1,1,1,true)
+        GameTooltip:Show()
+    end)
+    b:SetScript('OnLeave',function() if GameTooltip then GameTooltip:Hide() end end)
     return b
 end
 local function edit(parent, x,y,w,h,multiline)
@@ -172,10 +186,11 @@ local function showDialog(title, content, actionLabel, action, hint)
         dialog.box,dialog.scroll = scrollBox(dialog,22,-96,770,368)
         dialog.error = text(dialog,'',22,-476,'GameFontHighlightSmall'); dialog.error:SetWidth(796)
         dialog.action = button(dialog,'',22,-520,190,function()
-            local ok,result = pcall(dialog.callback,dialog.box:GetText())
+            local ok,result,after = pcall(dialog.callback,dialog.box:GetText())
             if ok then
                 dialog:Hide(); refresh()
                 if result then status(result) end
+                if after then after() end
             else dialog.error:SetText('|cffff8888'..tostring(result)..'|r');NS.Say(result) end
         end,true)
         button(dialog,L.SELECT_ALL,222,-520,130,function() dialog.box:SetFocus(); dialog.box:HighlightText() end)
@@ -265,9 +280,9 @@ local function buildHeader()
     text(panel,L.TITLE,112,-36,'GameFontNormalLarge',GOLD)
     local who = NS.CurrentCharacter()
     text(panel,T('HEADER_SUBTITLE',who,NS.Version),112,-62,'GameFontHighlightSmall',MUTED)
-    button(panel,L.QUICK_START,584,-22,128,function()
+    tip(button(panel,L.QUICK_START,584,-22,128,function()
         showDialog(L.QUICK_START,L.QUICK_START_BODY,nil,nil,L.QUICK_START_HINT)
-    end)
+    end),L.QUICK_START_HINT)
     button(panel,L.RESET_LAYOUT,722,-22,128,function()
         NS.db.ui.positions={}
         restorePosition(panel)
@@ -277,11 +292,18 @@ local function buildHeader()
     end)
     button(panel,L.CLOSE,860,-22,96,function() panel:Hide() end)
     divider(panel,16,-96,948)
+    -- Back up, restore, finish: the whole flow in three always-visible steps.
+    for i=1,3 do
+        local step = card(panel,18+(i-1)*318,-110,308,52)
+        heading(step,L['GUIDE_'..i..'_TITLE'],10,-7)
+        text(step,L['GUIDE_'..i],10,-22,'GameFontHighlightSmall',MUTED):SetWidth(288)
+    end
 end
 local function buildList()
-    local list = card(panel,18,-118,300,462)
+    local list = card(body,18,-118,300,462)
     for i,spec in ipairs({{'profiles',L.TAB_PROFILES},{'snapshots',L.TAB_SNAPSHOTS}}) do
         local tab = button(list,spec[2],10+(i-1)*142,-10,136,function() setMode(spec[1]) end)
+        if spec[1]=='snapshots' then tip(tab,L.TIP_SNAPSHOTS) end
         tab.underline = tab:CreateTexture(nil,'OVERLAY')
         tab.underline:SetColorTexture(GOLD[1],GOLD[2],GOLD[3],1)
         tab.underline:SetPoint('BOTTOMLEFT',4,0); tab.underline:SetPoint('BOTTOMRIGHT',-4,0); tab.underline:SetHeight(2)
@@ -305,24 +327,24 @@ local function buildList()
     button(list,'<',10,-428,36,function() page = page-1; refresh() end)
     panel.page = text(list,'',56,-436,'GameFontHighlightSmall',MUTED); panel.page:SetWidth(190)
     button(list,'>',254,-428,36,function() page = page+1; refresh() end)
-    button(panel,L.ADDON_COVERAGE,18,-588,146,function()
+    tip(button(body,L.ADDON_COVERAGE,18,-588,146,function()
         showDialog(L.ADDON_COVERAGE,table.concat(NS.AddonCoverage(),'\n'),nil,nil,L.COVERAGE_HINT)
-    end)
-    button(panel,L.LAST_REPORT,172,-588,146,function() showDialog(L.LAST_REPORT,NS.db.lastReport or L.NO_REPORT) end)
+    end),L.TIP_COVERAGE)
+    tip(button(body,L.LAST_REPORT,172,-588,146,function() showDialog(L.LAST_REPORT,NS.db.lastReport or L.NO_REPORT) end),L.TIP_REPORT)
 end
 local function buildDetails()
-    local head = card(panel,334,-118,628,66)
+    local head = card(body,334,-118,628,66)
     local frame = CreateFrame('Frame',nil,head); frame:SetSize(54,54); frame:SetPoint('TOPLEFT',6,-6)
     panel.detailCrest = frame:CreateTexture(nil,'ARTWORK'); panel.detailCrest:SetPoint('TOPLEFT',6,-6); panel.detailCrest:SetSize(42,42)
     local ring = frame:CreateTexture(nil,'OVERLAY'); ring:SetAllPoints(); ring:SetTexture(media..'IconFrame')
     ring:SetVertexColor(GOLD[1],GOLD[2],GOLD[3])
     panel.detailName = text(head,'',70,-12,'GameFontNormalLarge',GOLD); panel.detailName:SetWidth(546); panel.detailName:SetWordWrap(false)
     panel.detailMeta = text(head,'',70,-38,'GameFontHighlightSmall',MUTED); panel.detailMeta:SetWidth(546); panel.detailMeta:SetWordWrap(false)
-    heading(panel,L.PROFILE_DETAILS,336,-194)
-    panel.details = scrollBox(panel,334,-210,604,150)
+    heading(body,L.PROFILE_DETAILS,336,-194)
+    panel.details = scrollBox(body,334,-210,604,150)
 end
 local function buildSections()
-    local box = card(panel,334,-372,628,104)
+    local box = card(body,334,-372,628,104)
     heading(box,L.SECTIONS,12,-10)
     for i,key in ipairs(NS.Sections) do
         local x,y = 10+((i-1)%3)*206,-28-math.floor((i-1)/3)*28
@@ -339,20 +361,28 @@ local function buildSections()
     button(box,L.ALL,488,-4,62,function() setAll(true) end):SetHeight(22)
     button(box,L.NONE,556,-4,62,function() setAll(false) end):SetHeight(22)
 end
+local function reloadNow()
+    if InCombatLockdown and InCombatLockdown() then error(L.LEAVE_COMBAT_RELOAD,0) end
+    ReloadUI()
+end
 local function review()
     local p = current(); if not p then status(L.SELECT_PROFILE); return end
     local s,labels = sections(),{}
     for _,key in ipairs(NS.Sections) do if s[key] and p.data[key] then labels[#labels+1] = '  '..NS.Labels[key] end end
-    local parts = {NS.Summary(p),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
+    local parts = {L.REVIEW_STEPS,NS.Summary(p),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
     if s.addons and p.data.addons then parts[#parts+1] = NS.IncludeCaches() and L.REVIEW_CACHES_IN or L.REVIEW_CACHES_OUT end
     if p.source.character ~= NS.CurrentCharacter() then parts[#parts+1] = '\n'..L.DIFFERENT_CHARACTER end
     showDialog(T('REVIEW_TITLE',p.name),table.concat(parts,'\n'),L.APPLY_SELECTED,function()
-        NS.Restore(p,s); if mode=='snapshots' then selected=1 end; return L.RESTORE_DONE
+        NS.Restore(p,s); if mode=='snapshots' then selected=1 end
+        -- Show what was applied or skipped straight away, with the reload one click away.
+        return L.RESTORE_DONE,function()
+            showDialog(T('RESULT_TITLE',p.name),NS.db.lastReport or L.NO_REPORT,L.RELOAD_NOW,reloadNow,L.RESULT_HINT)
+        end
     end,L.REVIEW_HINT)
 end
 local function buildActions()
-    text(panel,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
-    panel.name = edit(panel,334,-502,438,30); panel.name:SetMaxLetters(80)
+    text(body,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
+    panel.name = edit(body,334,-502,438,30); panel.name:SetMaxLetters(80)
     local function save()
         local valid,name = pcall(NS.CleanName,panel.name:GetText())
         if not valid then status(tostring(name)); return end
@@ -375,10 +405,10 @@ local function buildActions()
         if ok then refresh() end
         status(tostring(result))
     end
-    button(panel,L.SAVE,782,-503,180,save,true)
+    tip(button(body,L.SAVE,782,-503,180,save,true),L.TIP_SAVE)
     panel.name:SetScript('OnEnterPressed',function(self) self:ClearFocus(); save() end)
-    button(panel,L.REVIEW,334,-544,150,review,true)
-    button(panel,L.EXPORT,490,-544,78,function()
+    tip(button(body,L.REVIEW,334,-544,140,review,true),L.TIP_REVIEW)
+    tip(button(body,L.EXPORT,480,-544,72,function()
         local p = current(); if not p then status(L.SELECT_PROFILE); return end
         local ok,result,checksum = pcall(NS.Export,p)
         if ok then
@@ -386,18 +416,18 @@ local function buildActions()
             if #result > 1024*1024 then hint=hint..' '..T('EXPORT_LARGE',math.floor(#result/1024)) end
             showDialog(T('EXPORT_TITLE',p.name),result,nil,nil,hint)
         else status(result) end
-    end)
-    button(panel,L.IMPORT,574,-544,78,function()
+    end),L.TIP_EXPORT)
+    tip(button(body,L.IMPORT,558,-544,72,function()
         showDialog(L.IMPORT_TITLE,'',L.IMPORT_ACTION,function(value)
             local p,checksum = NS.Import(value); selectProfile(p.name)
             return T('IMPORT_DONE',p.name,NS.Codec.checksumName,checksum)
         end,T('IMPORT_HINT',NS.Codec.format))
-    end)
-    button(panel,L.INSPECT,658,-544,78,function()
+    end),L.TIP_IMPORT)
+    tip(button(body,L.INSPECT,636,-544,74,function()
         local p = current(); if not p then status(L.SELECT_PROFILE); return end
         showDialog(L.INSPECT_TITLE,NS.Inspect(p),nil,nil,L.INSPECT_HINT)
-    end)
-    button(panel,L.RENAME,742,-544,78,function()
+    end),L.TIP_INSPECT)
+    tip(button(body,L.RENAME,716,-544,76,function()
         local p = mode=='profiles' and current(); if not p then status(L.RENAME_SELECT); return end
         local old = selected
         -- The dialog's text box holds the current name; whatever it holds on confirm is the new one.
@@ -406,8 +436,8 @@ local function buildActions()
             return T('RENAME_DONE',old,renamed.name)
         end,L.RENAME_HINT)
         dialog.box:SetFocus(); dialog.box:HighlightText()
-    end)
-    button(panel,L.DELETE,826,-544,64,function()
+    end),L.TIP_RENAME)
+    tip(button(body,L.DELETE,798,-544,68,function()
         local p = current(); if not p then status(L.DELETE_SELECT); return end
         local key, snapshot = selected, mode=='snapshots'
         showDialog(L.DELETE_TITLE,T(snapshot and 'DELETE_SNAPSHOT_PROMPT' or 'DELETE_PROMPT',p.name),L.DELETE_ACTION,function()
@@ -417,17 +447,17 @@ local function buildActions()
             else NS.db.profiles[key]=nil;NS.LoadDefaultProfile() end
             return T('DELETE_DONE',p.name)
         end)
-    end)
-    button(panel,L.RELOAD,896,-544,66,function()
+    end),L.TIP_DELETE)
+    tip(button(body,L.RELOAD,872,-544,90,function()
         if InCombatLockdown and InCombatLockdown() then status(L.LEAVE_COMBAT_RELOAD); return end
         ReloadUI()
-    end)
+    end),L.TIP_RELOAD)
 end
 local function buildFooter()
-    divider(panel,334,-574,628):SetAlpha(0.35)
-    panel.status = text(panel,L.READY,336,-596,'GameFontHighlightSmall',{0.47,0.86,0.74})
+    divider(body,334,-574,628):SetAlpha(0.35)
+    panel.status = text(body,L.READY,336,-596,'GameFontHighlightSmall',{0.47,0.86,0.74})
     panel.status:SetWidth(470); panel.status:SetHeight(40); panel.status:SetJustifyV('TOP')
-    panel.minimapCheck = checkbox(panel,L.SHOW_MINIMAP,818,-592,function(self)
+    panel.minimapCheck = checkbox(body,L.SHOW_MINIMAP,818,-592,function(self)
         NS.SetMinimapHidden(not self:GetChecked())
     end)
 end
@@ -441,7 +471,8 @@ function NS.OpenUI()
     if mode=='profiles' and (not selected or not NS.db.profiles[selected]) then NS.LoadDefaultProfile() end
     if mode=='snapshots' and not NS.db.recoveries[selected or 0] then selected = NS.db.recoveries[1] and 1 or nil end
     if panel then panel:Show(); suggestName(); refresh(); return end
-    panel = window('ForeverConfigWindow',980,640,nil,'main')
+    panel = window('ForeverConfigWindow',980,640+GUIDE_HEIGHT,nil,'main')
+    body = CreateFrame('Frame',nil,panel); body:SetPoint('TOPLEFT',0,-GUIDE_HEIGHT); body:SetSize(980,640)
     buildHeader(); buildList(); buildDetails(); buildSections(); buildActions(); buildFooter()
     suggestName(); refresh()
 end

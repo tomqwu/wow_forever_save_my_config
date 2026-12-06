@@ -495,7 +495,10 @@ CreateFrame=function(kind,name) local w=widget(kind);w.name=name;if name then _G
 UIParent=widget('Root');Minimap=widget('Root');Minimap:SetSize(200,200)
 UISpecialFrames={};SlashCmdList={};local chatMessages={}
 DEFAULT_CHAT_FRAME={AddMessage=function(_,message) chatMessages[#chatMessages+1]=message end}
-GameTooltip={Hide=noop,SetOwner=noop,SetText=noop,AddLine=noop,Show=noop}
+local tooltipLines={}
+GameTooltip={Hide=noop,SetOwner=noop,Show=noop,
+    SetText=function(_,value) tooltipLines={value} end,
+    AddLine=function(_,value) tooltipLines[#tooltipLines+1]=value end}
 local cursorX,cursorY=0,0
 GetCursorPosition=function() return cursorX,cursorY end
 ReloadUI=noop
@@ -532,17 +535,25 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     ForeverConfigWindow.scripts.OnDragStop(ForeverConfigWindow)
     assert(NS.db.ui.positions.main.x==123 and NS.db.ui.positions.main.y==-45)
     assert(ForeverConfigWindow.name:GetText()=='Tester')
-    click('Save'); assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester)
+    click('Save current setup'); assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester)
     local first=NS.db.profiles.Tester
-    click('Save'); assert(ForeverConfigDialog.shown and ForeverConfigDialog.title.content=='Overwrite profile')
+    click('Save current setup'); assert(ForeverConfigDialog.shown and ForeverConfigDialog.title.content=='Overwrite profile')
     assert(NS.db.profiles.Tester==first,'nothing is replaced before confirming')
     click('Overwrite profile'); assert(not ForeverConfigDialog.shown)
     assert(NS.Count(NS.db.profiles)==2 and NS.db.profiles.Tester~=first)
     click('Export'); assert(ForeverConfigDialog.shown);click('Close')
     click('Addon coverage');click('Close')
-    click('Review restore'); assert(ForeverConfigDialog.shown)
+    click('Review & restore'); assert(ForeverConfigDialog.shown)
     assert(ForeverConfigDialog.box:GetText():find('PREVIEW',1,true))
     click('Apply selected');assert(NS.LatestRecovery())
+    -- The result opens by itself, with the reload one click away.
+    assert(ForeverConfigDialog.shown and ForeverConfigDialog.title.content=='Restore result - Tester')
+    assert(ForeverConfigDialog.box:GetText()==NS.db.lastReport and ForeverConfigDialog.hint.content:find('Snapshots',1,true))
+    local reloads,realReload=0,ReloadUI; ReloadUI=function() reloads=reloads+1 end
+    InCombatLockdown=function() return true end; click('Reload UI now')
+    assert(reloads==0 and ForeverConfigDialog.shown and ForeverConfigDialog.error.content:find('Leave combat',1,true))
+    InCombatLockdown=function() return false end; click('Reload UI now'); assert(reloads==1)
+    ReloadUI=realReload
     local chat=table.concat(chatMessages,'\n')
     assert(chat:find('Restore validation report:',1,true) and chat:find('Post-load validation passed',1,true))
     click('Last restore report');click('Close'); click('Snapshots')
@@ -598,10 +609,10 @@ test('GUI save: Enter saves, the list turns to the saved profile, overwrite name
     box:SetText('Zed'); box.scripts.OnEnterPressed(box)
     assert(NS.db.profiles.Zed and ForeverConfigWindow.detailName:GetText()=='Zed')
     assert(ForeverConfigWindow.page:GetText():find('2 / 2',1,true),'the list shows the page with the saved profile')
-    click('None'); click('Save')
+    click('None'); click('Save current setup')
     assert(ForeverConfigDialog.shown and ForeverConfigDialog.box:GetText():find('will not contain',1,true))
     assert(ForeverConfigDialog.box:GetText():find(NS.Labels.cvars,1,true))
-    click('Close'); click('All'); click('Save')
+    click('Close'); click('All'); click('Save current setup')
     assert(not ForeverConfigDialog.box:GetText():find('will not contain',1,true)); click('Close')
     box:SetText('  '); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Tester')
     box:SetText('Mine'); ForeverConfigWindow:Hide(); NS.OpenUI(); assert(box:GetText()=='Mine')
@@ -630,6 +641,29 @@ test('GUI: rename dialog renames the selected profile, quick start opens, snapsh
     click('Close'); click('Snapshots'); click('Rename')
     assert(not ForeverConfigDialog.shown and ForeverConfigWindow.status:GetText():find('Snapshots cannot be renamed',1,true))
     click('Profiles')
+end)
+test('GUI guide: three steps, button hints and what a restore does',function()
+    reset(); NS.Save('Guide',{cvars=true}); ForeverConfigWindow:Hide(); NS.OpenUI()
+    local shown={}
+    for _,w in ipairs(objects) do if w.kind=='FontString' then shown[w.content]=true end end
+    for i=1,3 do assert(shown[NS.L['GUIDE_'..i..'_TITLE']] and shown[NS.L['GUIDE_'..i]],'step '..i) end
+    assert(NS.L.GUIDE_2:find(NS.L.REVIEW,1,true) and NS.L.GUIDE_3:find(NS.L.RELOAD,1,true))
+    local hints={}
+    for _,w in ipairs(objects) do
+        if w.kind=='Button' and w.scripts.OnEnter and w.scripts.OnLeave and w.content~='' then
+            tooltipLines={}; w.scripts.OnEnter(w); w.scripts.OnLeave(w)
+            assert(tooltipLines[1]==w.content and type(tooltipLines[2])=='string' and #tooltipLines[2]>10,w.content)
+            hints[w.content]=tooltipLines[2]
+        end
+    end
+    for _,label in ipairs({'Save current setup','Review & restore','Export','Import','Inspect','Rename','Delete',
+        'Reload UI','Addon coverage','Last restore report','Snapshots','Quick start'}) do assert(hints[label],label) end
+    assert(hints['Reload UI']:find('does not apply a profile',1,true))
+    click('Profiles'); click('Review & restore')
+    local review=ForeverConfigDialog.box:GetText()
+    assert(review:find('WHAT HAPPENS WHEN YOU CLICK APPLY SELECTED',1,true)==1 and review:find('PREVIEW',1,true))
+    click('Close'); click('Quick start')
+    assert(ForeverConfigDialog.box:GetText():find('WHAT TO EXPECT',1,true)); click('Close')
 end)
 test('game settings cover the nameplate display options and list each setting once',function()
     local seen={}

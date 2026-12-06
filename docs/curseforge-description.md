@@ -17,16 +17,16 @@ Click the draggable minimap icon, pick it from the addon menu, or type **`/fconf
 
 ## Save, share, and restore
 
-Create up to **20 named profiles**, inspect selectable readable details for every saved section, and choose which sections to restore. After login or `/reload`, the newest profile saved by the current character is selected automatically without silently applying it. **Export** produces checksummed text you can keep in a file; **Import** verifies the Adler-32 checksum and adds a profile without applying it. The checksum detects damaged copy/paste text and is not an authenticity signature. **Review restore** previews exactly what will change. A **recovery snapshot** is created before each restore, the last five are kept, and a failed restore rolls back automatically. Pre-load and post-load validation reports unloaded addons, unregistered variables, skipped settings, and live values that did not apply exactly in chat and in **Last restore report**.
+Create up to **20 named profiles**, inspect selectable readable details for every saved section, and choose which sections to restore. After login or `/reload`, the newest profile saved by the current character is selected automatically without silently applying it. **Export** produces checksummed text you can keep in a file; **Import** verifies the Adler-32 checksum and adds a profile without applying it. The checksum detects damaged copy/paste text and is not an authenticity signature. **Review & restore** previews exactly what will change. A **recovery snapshot** is created before each restore, the last five are kept, and a failed restore rolls back automatically. Pre-load and post-load validation reports unloaded addons, unregistered variables, skipped settings, and live values that did not apply exactly in chat and in **Last restore report**.
 
 The included addon registry covers **Auctionator, Baganator, Forever Classmate, Leatrix Maps, Leatrix Plus, Questie, SilverDragon, and Syndicator**. A Windows registry scanner lets you add other installed addons' saved-variable declarations. Classmate is not required.
 
 ## Quick start
 
 1. Install the addon and restart WoW for first-time discovery.
-2. Type `/fconfig`, select sections, keep the suggested `Character - Talent spec` name or enter your own, and choose **Save**. Saving under an existing name asks before replacing that profile.
+2. Type `/fconfig`, select sections, keep the suggested `Character - Talent spec` name or enter your own, and choose **Save current setup**. Saving under an existing name asks before replacing that profile.
 3. Review **Addon coverage**, then **Export** a copy somewhere safe.
-4. Select a saved or imported profile, choose sections, and use **Review restore**.
+4. Select a saved or imported profile, choose sections, and use **Review & restore**.
 5. Read **Last restore report** and `/reload` after restoring addon settings.
 
 Save and restore while out of combat. New profiles reach disk on `/reload` or normal logout.
