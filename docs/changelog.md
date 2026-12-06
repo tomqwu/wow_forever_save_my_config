@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.2
+
+- Documentation only: the CurseForge description and summary now list everything the addon saves (all action bar slot types, the pet bar, bar visibility, chat windows, HUD layouts, the addon checklist). No change to the addon's behaviour.
+
 ## 0.16.1
 
 - **PowerShell tools find the client folder more reliably.** `Backup-WoWConfig.ps1` and `Update-AddonRegistry.ps1` relied on `$PSScriptRoot`, which is empty in some PowerShell hosts, so the WoW folder was not found. They now fall back to the script's own path, and say to pass `-ClientPath` or `-AddOnsPath` when neither is known. Thanks to zaarroc on CurseForge for the report and the fix.
