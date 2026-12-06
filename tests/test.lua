@@ -774,6 +774,15 @@ test('GUI smoke: save, select, export, import, coverage, review, cancel, recover
     click('Tick all'); click('Next'); click('Previous'); click('Done'); assert(not ForeverConfigCoverage.shown)
     click('Review & restore'); assert(ForeverConfigDialog.shown)
     assert(ForeverConfigDialog.box:GetText():find('PREVIEW',1,true))
+    -- The sections are ticked in the review itself and the preview follows.
+    local picks=ForeverConfigDialog.checks
+    assert(picks.macros.shown and picks.macros.enabled and picks.macros.checked and not ForeverConfigDialog.selectAll.shown)
+    local label='  '..NS.Labels.macros..'\n'
+    assert(ForeverConfigDialog.box:GetText():find(label,1,true))
+    picks.macros.checked=false; picks.macros.scripts.OnClick(picks.macros)
+    assert(NS.db.ui.sections.macros==false and not ForeverConfigDialog.box:GetText():find(label,1,true))
+    picks.macros.checked=true; picks.macros.scripts.OnClick(picks.macros)
+    assert(NS.db.ui.sections.macros==true and ForeverConfigDialog.box:GetText():find(label,1,true))
     click('Apply selected');assert(NS.LatestRecovery())
     -- The result opens by itself, with the reload one click away.
     assert(ForeverConfigDialog.shown and ForeverConfigDialog.title.content=='Restore result - Tester')
@@ -899,6 +908,7 @@ test('GUI guide: three steps, button hints and what a restore does',function()
     local review=ForeverConfigDialog.box:GetText()
     assert(review:find('WHAT HAPPENS WHEN YOU CLICK APPLY SELECTED',1,true)==1 and review:find('PREVIEW',1,true))
     click('Close'); click('Quick start')
+    assert(not ForeverConfigDialog.checks.macros.shown and ForeverConfigDialog.selectAll.shown,'only the review shows section checkboxes')
     assert(ForeverConfigDialog.box:GetText():find('WHAT TO EXPECT',1,true)); click('Close')
 end)
 test('game settings cover the nameplate display options and list each setting once',function()

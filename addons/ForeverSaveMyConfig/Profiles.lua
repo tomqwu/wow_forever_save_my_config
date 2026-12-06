@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.17.0'
+NS.Version = '0.18.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat'}
 local L,T=NS.L,NS.Text
 NS.Labels = {bindings=L.SECTION_BINDINGS,macros=L.SECTION_MACROS,addons=L.SECTION_ADDONS,

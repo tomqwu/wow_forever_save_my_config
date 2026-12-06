@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- **Checkboxes in Review & restore.** The preview window now has a checkbox for each section (key bindings, macros, action bars and so on) above the preview. Tick or untick one and the "will restore" list and the preview update at once; **Apply selected** restores exactly what is ticked. Sections the profile does not contain are greyed out. The ticks stay in step with the Sections box in the main window.
+- The button that highlights text for copying is now **Select all text**, and it no longer appears in Review & restore, where it looked like it should select sections.
+- Tested with mocked client APIs only; the new checkbox rows have not been checked in the live game.
+
 ## 0.17.0
 
 - **Role in the suggested profile name.** The name box now suggests `Character - Talent spec - Role`, for example `Imp - Affliction - DPS` or `Tester - Protection - Tank`. The role is Tank, Healer or DPS, taken from what the client reports for the talent tree.

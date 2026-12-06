@@ -142,14 +142,14 @@ local function scrollBox(parent,x,y,w,h)
     scroll:SetScrollChild(box)
     box:SetScript('OnTextChanged',function(self)
         local _,fontSize = self:GetFont()
-        self:SetHeight(math.max(h,self:GetNumLines()*(fontSize+self:GetSpacing())+24))
+        self:SetHeight(math.max(scroll.view or h,self:GetNumLines()*(fontSize+self:GetSpacing())+24))
         scroll:UpdateScrollChildRect()
     end)
     box:SetScript('OnCursorChanged',function(_,_,cy,_,ch)
         local top = scroll:GetVerticalScroll()
         local cursor = -cy
         if cursor < top then scroll:SetVerticalScroll(math.max(0,cursor))
-        elseif cursor+ch > top+h then scroll:SetVerticalScroll(cursor+ch-h) end
+        elseif cursor+ch > top+(scroll.view or h) then scroll:SetVerticalScroll(cursor+ch-(scroll.view or h)) end
     end)
     return box,scroll
 end
@@ -175,8 +175,8 @@ local function sections()
     return result
 end
 local function status(value) panel.status:SetText(value); NS.Say(value) end
-local refresh, describe
-local function showDialog(title, content, actionLabel, action, hint, single)
+local refresh, describe, checkbox
+local function showDialog(title, content, actionLabel, action, hint, single, pick)
     if not dialog then
         dialog = window('ForeverConfigDialog',840,566,panel,'dialog')
         dialog:SetFrameLevel(panel:GetFrameLevel()+20)
@@ -186,6 +186,16 @@ local function showDialog(title, content, actionLabel, action, hint, single)
         dialog.box,dialog.scroll = scrollBox(dialog,22,-96,770,368)
         dialog.error = text(dialog,'',22,-476,'GameFontHighlightSmall'); dialog.error:SetWidth(796)
         -- A one-line box for prompts such as Rename: the big box takes Enter as a new line,
+        -- Review & restore: the sections are ticked here, next to the preview they change.
+        dialog.checks = {}
+        for i,key in ipairs(NS.Sections) do
+            dialog.checks[key] = checkbox(dialog,NS.Labels[key],22+((i-1)%4)*200,-84-math.floor((i-1)/4)*26,function(self)
+                local value = self:GetChecked() and true or false
+                NS.db.ui.sections[key] = value
+                if checks[key] then checks[key]:SetChecked(value) end
+                if dialog.pick then dialog.box:SetText(dialog.pick.content()); dialog.box:ClearFocus() end
+            end)
+        end
         -- which is not a valid name, so a short answer gets its own field and Enter confirms.
         dialog.input = edit(dialog,22,-96,796,30); dialog.input:SetMaxLetters(80)
         local function confirm()
@@ -208,7 +218,17 @@ local function showDialog(title, content, actionLabel, action, hint, single)
     dialog.error:SetText(''); dialog.box:SetText(content or ''); dialog.box:ClearFocus(); dialog.scroll:SetVerticalScroll(0)
     dialog.callback = action
     dialog.single = single and true or false
-    dialog.scroll:SetShown(not single); dialog.selectAll:SetShown(not single); dialog.input:SetShown(single and true or false)
+    dialog.scroll:SetShown(not single); dialog.selectAll:SetShown(not single and not pick)
+    dialog.pick = pick
+    for key,check in pairs(dialog.checks) do
+        local has = pick ~= nil and pick.data[key] ~= nil
+        check:SetShown(pick ~= nil); check.label:SetShown(pick ~= nil)
+        check:SetEnabled(has); check:SetChecked(has and NS.db.ui.sections[key] ~= false)
+        check.label:SetAlpha(has and 1 or 0.4)
+    end
+    dialog.scroll.view = pick and 316 or 368
+    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint('TOPLEFT',22,pick and -148 or -96); dialog.scroll:SetHeight(dialog.scroll.view)
+    dialog.input:SetShown(single and true or false)
     dialog.input:SetText(single and content or ''); dialog.input:ClearFocus()
     dialog.action:SetText(actionLabel or ''); dialog.action:SetShown(action ~= nil)
     dialog:Show()
@@ -274,7 +294,6 @@ function NS.IsUIShown() return panel ~= nil and panel:IsShown() end
 function NS.HideUI() if panel then panel:Hide() end end
 
 -- Main window -------------------------------------------------------------------
-local checkbox
 -- Addon checklist: tick the addons whose settings are saved and restored.
 local COVER_ROWS, COVER_COLS = 13, 2
 function NS.ShowCoverage()
@@ -446,18 +465,22 @@ local function reloadNow()
 end
 local function review()
     local p = current(); if not p then status(L.SELECT_PROFILE); return end
-    local s,labels = sections(),{}
-    for _,key in ipairs(NS.Sections) do if s[key] and p.data[key] then labels[#labels+1] = '  '..NS.Labels[key] end end
-    local parts = {L.REVIEW_STEPS,NS.Summary(p),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
-    if s.addons and p.data.addons then parts[#parts+1] = NS.IncludeCaches() and L.REVIEW_CACHES_IN or L.REVIEW_CACHES_OUT end
-    if p.source.character ~= NS.CurrentCharacter() then parts[#parts+1] = '\n'..L.DIFFERENT_CHARACTER end
-    showDialog(T('REVIEW_TITLE',p.name),table.concat(parts,'\n'),L.APPLY_SELECTED,function()
-        NS.Restore(p,s); if mode=='snapshots' then selected=1 end
+    local function content()
+        local s,labels = sections(),{}
+        for _,key in ipairs(NS.Sections) do if s[key] and p.data[key] then labels[#labels+1] = '  '..NS.Labels[key] end end
+        if #labels == 0 then labels[1] = '  '..L.NOTHING_TICKED end
+        local parts = {L.REVIEW_STEPS,NS.Summary(p),'',L.WILL_RESTORE,table.concat(labels,'\n'),'',L.PREVIEW_TITLE,NS.PreviewText(p,s),'',L.REVIEW_BODY}
+        if s.addons and p.data.addons then parts[#parts+1] = NS.IncludeCaches() and L.REVIEW_CACHES_IN or L.REVIEW_CACHES_OUT end
+        if p.source.character ~= NS.CurrentCharacter() then parts[#parts+1] = '\n'..L.DIFFERENT_CHARACTER end
+        return table.concat(parts,'\n')
+    end
+    showDialog(T('REVIEW_TITLE',p.name),content(),L.APPLY_SELECTED,function()
+        NS.Restore(p,sections()); if mode=='snapshots' then selected=1 end
         -- Show what was applied or skipped straight away, with the reload one click away.
         return L.RESTORE_DONE,function()
             showDialog(T('RESULT_TITLE',p.name),NS.db.lastReport or L.NO_REPORT,L.RELOAD_NOW,reloadNow,L.RESULT_HINT)
         end
-    end,L.REVIEW_HINT)
+    end,L.REVIEW_HINT,false,{data=p.data,content=content})
 end
 local function buildActions()
     text(body,L.NEW_NAME,336,-486,'GameFontHighlightSmall',MUTED)
