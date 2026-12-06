@@ -1,7 +1,13 @@
 <# Run after installing new addons, then /reload. Reads TOC declarations only. #>
 [CmdletBinding()]
-param([string]$AddOnsPath = (Join-Path $PSScriptRoot '..\..'))
+param([string]$AddOnsPath = '')
 $ErrorActionPreference = 'Stop'
+# $PSScriptRoot is empty in some hosts; fall back to the script's own path.
+if (-not $AddOnsPath) {
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } elseif ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { '' }
+    if (-not $scriptDir) { throw 'Cannot tell where this script is. Pass -AddOnsPath with your Interface\AddOns folder.' }
+    $AddOnsPath = Join-Path $scriptDir '..\..'
+}
 $root = (Resolve-Path -LiteralPath $AddOnsPath).Path
 $lines = [Collections.Generic.List[string]]::new()
 $lines.Add('-- Generated from Interface 16001 TOC declarations, not player settings.')

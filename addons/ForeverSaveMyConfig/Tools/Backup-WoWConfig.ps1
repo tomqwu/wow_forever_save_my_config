@@ -11,12 +11,19 @@ archive you trust that was made without one.
 #>
 [CmdletBinding()]
 param(
-    [string]$ClientPath = (Join-Path $PSScriptRoot '..\..\..\..'),
+    [string]$ClientPath = '',
     [string]$BackupDirectory = '',
     [string]$RestoreFrom = '',
     [switch]$SkipChecksum
 )
 $ErrorActionPreference = 'Stop'
+# $PSScriptRoot is empty in some hosts (older PowerShell, or the script run as pasted text),
+# so fall back to the script's own path, and ask for -ClientPath when neither is known.
+if (-not $ClientPath) {
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } elseif ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { '' }
+    if (-not $scriptDir) { throw 'Cannot tell where this script is. Pass -ClientPath with your client folder, for example the _forever_ folder.' }
+    $ClientPath = Join-Path $scriptDir '..\..\..\..'
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $client = (Resolve-Path -LiteralPath $ClientPath).Path
 $wtf = Join-Path $client 'WTF'

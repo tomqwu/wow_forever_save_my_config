@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1
+
+- **PowerShell tools find the client folder more reliably.** `Backup-WoWConfig.ps1` and `Update-AddonRegistry.ps1` relied on `$PSScriptRoot`, which is empty in some PowerShell hosts, so the WoW folder was not found. They now fall back to the script's own path, and say to pass `-ClientPath` or `-AddOnsPath` when neither is known. Thanks to zaarroc on CurseForge for the report and the fix.
+- No in-game change. The Windows tools are tested in CI on synthetic data; the empty `$PSScriptRoot` case itself is not reproduced there.
+
 ## 0.16.0
 
 - **Every action bar slot type.** Besides spells, items and macros, the **Action bars** section now saves and places mounts (including the random favourite mount), companion pets, flyouts, equipment sets and outfits. These were previously listed as "not supported" and left alone.
