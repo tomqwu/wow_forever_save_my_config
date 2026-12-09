@@ -35,7 +35,7 @@ CHUNK = 20000           # values per generated function, far below Lua's constan
 TOKEN = re.compile(r'''
     (?P<space>\s+|--[^\n]*)
   | (?P<string>"(?:[^"\\\n]|\\[\s\S])*")
-  | (?P<number>-?(?:\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?))
+  | (?P<number>-?(?:\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?|inf\b|nan\b))
   | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
   | (?P<punct>[{}\[\]=,;])
 ''', re.X)
@@ -66,11 +66,21 @@ class Table:
         self.pairs, self.nodes = [], 1
 
 
-def scalar(kind, value):
-    if kind in ('string', 'number'):
+SPECIAL = {'inf': 'math.huge', '-inf': '-math.huge', 'nan': '(0/0)', '-nan': '(0/0)'}
+
+
+def scalar(kind, value, key=False):
+    if kind == 'string':
         return value
+    if kind == 'number':
+        # The game writes infinities and NaN as bare words; neither can be a table key.
+        if value in SPECIAL and key:
+            raise Refused('a table key is not a number')
+        return SPECIAL.get(value, value)
     if kind == 'name' and value in ('true', 'false'):
         return value
+    if kind == 'name' and value == 'nil' and not key:
+        return value    # the game writes nil for a gap in a list
     raise Refused(f'only strings, numbers and booleans are data, found {value[:40]!r}')
 
 
@@ -85,7 +95,7 @@ def parse_table(toks, i, depth):
             return table, i + 1
         key = None
         if value == '[' and kind == 'punct':
-            key = scalar(*toks[i + 1])
+            key = scalar(*toks[i + 1], key=True)
             if toks[i + 2][1] != ']' or toks[i + 3][1] != '=':
                 raise Refused('malformed table key')
             i += 4

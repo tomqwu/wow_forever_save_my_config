@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.2
+
+- **Sync script accepts gaps in lists.** The game writes `nil` for an empty position in a list, and `inf` or `nan` for those numbers; the script refused the whole file on the first one. They are now copied as data. They are still refused as table keys. The addon itself is unchanged apart from the version.
+
 ## 0.27.1
 
 - **Sync script reads the right file.** The game names an addon's saved file after the addon folder, `SavedVariables/ForeverSaveMyConfig.lua`; the script looked for `ForeverSaveMyConfigDB.lua` and found no profiles. The addon itself is unchanged apart from the version.

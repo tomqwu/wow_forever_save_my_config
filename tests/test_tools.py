@@ -114,7 +114,7 @@ class ToolsTests(unittest.TestCase):
         '["schema"] = 1,\n["name"] = "Tank \\"main\\"",\n["created"] = 1700000000,\n'
         '["source"] = {\n["character"] = "Imp-Realm",\n["class"] = "WARLOCK",\n["build"] = "1.16.1",\n},\n'
         '["data"] = {\n["cvars"] = {\n["scale"] = -0.5,\n["note"] = "a\\\nb",\n["on"] = true,\n},\n'
-        '["macros"] = {\n{\n["name"] = "One",\n}, -- [1]\n{\n["name"] = "Two",\n}, -- [2]\n"x", -- [3]\n1e3, -- [4]\n},\n},\n},\n},\n["ui"] = {\n},\n}\n')
+        '["macros"] = {\n{\n["name"] = "One",\n}, -- [1]\n{\n["name"] = "Two",\n}, -- [2]\n"x", -- [3]\n1e3, -- [4]\nnil, -- [5]\ninf, -- [6]\n-inf, -- [7]\n},\n},\n},\n},\n["ui"] = {\n},\n}\n')
 
     def client(self, root, accounts):
         (root / 'Interface/AddOns').mkdir(parents=True)
@@ -146,7 +146,7 @@ class ToolsTests(unittest.TestCase):
             self.assertEqual(shared.read_text(), text)
 
     def test_sync_accounts_refuses_anything_but_data(self):
-        for bad in ('os.execute("x")', 'function() end', 'SomeGlobal', '{ [f()] = 1 }'):
+        for bad in ('os.execute("x")', 'function() end', 'SomeGlobal', '{ [f()] = 1 }', '{ [nil] = 1 }', '{ [inf] = 1 }', 'math.huge'):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 self.client(root, {'111#1': self.SAVED, '222#2': 'ForeverSaveMyConfigDB = {\n["profiles"] = ' + bad + ',\n}\n'})
@@ -174,7 +174,8 @@ class ToolsTests(unittest.TestCase):
                 'local p = a[1]\n'
                 'assert(#a == 1 and same(a, b) and p.name == \'Tank "main"\' and p.created == 1700000000)\n'
                 'assert(p.data.cvars.scale == -0.5 and p.data.cvars.note == "a\\nb" and p.data.cvars.on == true)\n'
-                'assert(p.data.macros[2].name == "Two" and p.data.macros[3] == "x" and p.data.macros[4] == 1000)\n')
+                'assert(p.data.macros[2].name == "Two" and p.data.macros[3] == "x" and p.data.macros[4] == 1000)\n'
+                'assert(p.data.macros[5] == nil and p.data.macros[6] == math.huge and p.data.macros[7] == -math.huge)\n')
             subprocess.run(['lua5.1', str(root / 'compare.lua'), str(root / 'whole.lua'), str(root / 'split.lua')], check=True)
 
     def test_versions_match(self):
