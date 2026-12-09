@@ -6,7 +6,7 @@ addon's saved database, install folder, release prefix, or CurseForge project.
 
 Verify client APIs against the Forever source when available. Preserve existing
 profiles; never read or commit private WTF data. The one exception is
-scripts/sync_accounts.py, which the user runs to copy this addon's own ForeverSaveMyConfigDB.lua profiles
+scripts/sync_accounts.py, which the user runs to copy this addon's own SavedVariables/ForeverSaveMyConfig.lua profiles
 between their accounts into the installed Shared.lua; never commit a generated Shared.lua or print its contents. Imports must remain data-only,
 bounded, versioned, and validated. Imported variable names cannot expand the
 local registry. Restore only out of combat, after a complete recovery capture

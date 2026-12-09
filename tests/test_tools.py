@@ -122,7 +122,8 @@ class ToolsTests(unittest.TestCase):
         for name, text in accounts.items():
             folder = root / 'WTF/Account' / name / 'SavedVariables'
             folder.mkdir(parents=True)
-            (folder / 'ForeverSaveMyConfigDB.lua').write_text(text)
+            (folder / 'ForeverSaveMyConfig.lua').write_text(text)
+            (folder / 'ForeverSaveMyConfig.lua.bak').write_text('not read')
             (folder / 'Private.lua').write_text('SomethingElse = { secret = 1 }')
 
     def test_sync_accounts_copies_profiles_as_data_and_survives_updates(self):

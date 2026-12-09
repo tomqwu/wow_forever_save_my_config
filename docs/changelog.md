@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.1
+
+- **Sync script reads the right file.** The game names an addon's saved file after the addon folder, `SavedVariables/ForeverSaveMyConfig.lua`; the script looked for `ForeverSaveMyConfigDB.lua` and found no profiles. The addon itself is unchanged apart from the version.
+
 ## 0.27.0
 
 - **Accounts tab.** Profiles saved by your other game accounts on the same computer are listed in a third tab next to **Profiles** and **Snapshots**. They can be inspected, restored and exported, not changed.
