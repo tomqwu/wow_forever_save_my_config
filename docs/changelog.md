@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.5
+
+- **Macros with the same or a blank name keep their bar slots.** A slot holding one of several same-named macros (often macros named with a space to hide the text) could not be identified and was left out of the save, so it stayed empty after switching profiles. Such macros are now told apart by the spell or item they show and by their icon, and a slot with no text is identified the same way. **Save the profile again** to record the slots that were left out.
+- **Same-named macros are restored as separate macros.** On a character that had none of them, the second macro used to overwrite the first. Each is now created on its own.
+- **An edited macro is still placed.** If a macro's text changed after the save and macros are not part of the restore, the macro with that name is put on the bar and the report says its text differs, instead of the slot being skipped.
+- **Other addons no longer error after their settings are restored.** Restoring settings saved under an older version of an addon removed options the newer version had added, and the addon failed until the next reload (seen with Questie's item tooltips). For addons that use the AceDB library, their defaults are now laid back over the restored data straight away.
+- Tested with mocked client APIs only; not yet confirmed in the live game.
+
 ## 0.26.4
 
 - Documentation only: the READMEs and project notes no longer refer to an unrelated addon. Nothing in the addon itself changed.

@@ -1023,6 +1023,49 @@ test('action bars: macro slots that report a spell, bars 6-8 and replaced spells
     C_Spell.PickupSpell=pickup; C_Spell.GetBaseSpell=nil; C_Spell.GetOverrideSpell=nil
     GetActionInfo=realInfo; C_ActionBar=nil; GetMacroSpell=nil
 end)
+test('macros that share or hide their name keep their bar slots; an edited macro is still placed',function()
+    reset()
+    -- Two macros named with a space, both casting the same spell: only their icons differ.
+    macros[5]={name=' ',icon=10,body='/cast A'}; macros[6]={name=' ',icon=11,body='/cast B'}
+    actions[5]={kind='macro',id=5}; actions[6]={kind='macro',id=6}; actions[7]={kind='macro',id=1}
+    local realInfo=GetActionInfo
+    local function casts(index) local m=macros[index]; return m and m.name==' ' and 9000 or nil end
+    GetActionInfo=function(slot)
+        local a=actions[slot]; if not a then return end
+        if a.kind=='macro' and casts(a.id) then return 'macro',9000,'spell' end
+        return a.kind,a.id
+    end
+    -- The bar shows no text for a blank name.
+    C_ActionBar={GetActionText=function() return nil end,
+        GetActionTexture=function(slot) local a=actions[slot]; return a and a.kind=='macro' and macros[a.id].icon or nil end}
+    GetMacroSpell=casts
+    local p=NS.Capture('Blank',{macros=true,actions=true})
+    assert(p.data.actions[5].macro.body=='/cast A' and p.data.actions[6].macro.body=='/cast B',table.concat(p.warnings,'\n'))
+    -- Another character: neither macro exists. Both are created, neither overwrites the other.
+    macros[5]=nil; macros[6]=nil; actions[5]=nil; actions[6]=nil
+    local report=NS.Restore(p,{macros=true,actions=true})
+    local bodies={}
+    for index,m in pairs(macros) do if m.name==' ' then bodies[m.body]=index end end
+    assert(bodies['/cast A'] and bodies['/cast B'],'both blank-named macros exist')
+    assert(actions[5].id==bodies['/cast A'] and actions[6].id==bodies['/cast B'],report)
+    -- The macro's text was edited after the save and macros are not part of this restore.
+    macros[1].body='/petattack\n/say edited'; actions[7]=nil
+    report=NS.Restore(p,{actions=true})
+    assert(actions[7] and actions[7].id==1 and report:find('no longer the saved text',1,true),report)
+    GetActionInfo=realInfo; C_ActionBar=nil; GetMacroSpell=nil
+end)
+test('addon data: AceDB defaults are laid back over restored data',function()
+    reset(); local p=NS.Capture('Test',all)
+    local calls=0
+    local db={sv=ExampleDB,defaults={profile={showIDs={tooltip=false}}}}
+    db.RegisterDefaults=function(self,defaults) calls=calls+1; self.sv.showIDs=self.sv.showIDs or {tooltip=defaults.profile.showIDs.tooltip} end
+    local other={sv={},RegisterDefaults=function() error('not this one') end}
+    LibStub={GetLibrary=function(_,name) return name=='AceDB-3.0' and {db_registry={[db]=true,[other]=true}} or nil end}
+    ExampleDB.showIDs={tooltip=true}
+    NS.Restore(p,{addons=true})
+    assert(calls>=1 and ExampleDB.showIDs and ExampleDB.showIDs.tooltip==false,'the default came back after the saved data removed it')
+    LibStub=nil
+end)
 test('HUD layouts: capture, merge restore, active layout, limits, preview and rollback data',function()
     reset()
     local function L(name,kind,x) return {layoutName=name,layoutType=kind,systems={{x=x}}} end

@@ -308,14 +308,22 @@ function P.macros.restore(data, report)
     local account, character = NS.MacroLimits()
     local a,b = api('GetNumMacros')()
     local needed = {0,0}
+    -- Several macros in one profile can share a name (a blank name hides the text on the bar).
+    -- They are separate macros: never fold one into another, add the missing ones instead.
+    local twins = {}
+    local function key(m) return (m.character and 'c:' or 'a:')..m.name end
+    for _,m in ipairs(data) do twins[key(m)] = (twins[key(m)] or 0)+1 end
     for _,m in ipairs(data) do
-        local index, _, count = findMacro(m)
-        if not index and count == 0 then local s = m.character and 2 or 1; needed[s] = needed[s]+1 end
+        local index, exact, count = findMacro(m)
+        if (twins[key(m)] > 1 and not exact) or (not index and count == 0) then
+            local s = m.character and 2 or 1; needed[s] = needed[s]+1
+        end
     end
     assert(a+needed[1] <= account and b+needed[2] <= character, L.ERR_MACRO_SLOTS)
     for _,m in ipairs(data) do
         local index, exact, count = findMacro(m)
         local dynamic = NS.DynamicMacro(m.body)
+        if twins[key(m)] > 1 and not exact then index, count = nil, 0 end
         if not (exact and iconMatches(index, m)) then
             if index then
                 -- nil arguments keep the current value, exactly as Blizzard's macro window does.
@@ -671,12 +679,32 @@ local function replace(target, source)
         else target[key] = (C.Copy(value)) end
     end
 end
+-- AceDB lays an addon's default settings over its saved table when the addon loads. Writing saved
+-- data over that table removes every default the saved data never held (an option a newer addon
+-- version added, for one), and the addon then fails on the missing setting until the next reload.
+-- AceDB's own RegisterDefaults puts the defaults back over the restored data.
+local function refreshDefaults(sv)
+    if type(sv) ~= 'table' or type(LibStub) ~= 'table' then return end
+    local ok, lib = pcall(LibStub.GetLibrary, LibStub, 'AceDB-3.0', true)
+    if not ok or type(lib) ~= 'table' or type(lib.db_registry) ~= 'table' then return end
+    local function refresh(db, depth)
+        if type(db.RegisterDefaults) == 'function' then pcall(db.RegisterDefaults, db, db.defaults) end
+        local children = rawget(db, 'children')
+        if type(children) == 'table' and depth < 3 then
+            for _,child in pairs(children) do if type(child) == 'table' then refresh(child, depth+1) end end
+        end
+    end
+    for db in pairs(lib.db_registry) do
+        if type(db) == 'table' and rawget(db, 'sv') == sv then refresh(db, 1) end
+    end
+end
 local function applyVariable(name, v)
     if v.present and type(v.value) == 'table' and type(_G[name]) == 'table' then replace(_G[name], v.value)
     else
         _G[name] = v.present and (C.Copy(v.value)) or nil
         if v.present and v.value == false then _G[name] = false end
     end
+    refreshDefaults(_G[name])
 end
 -- Write one addon's staged values. Used again during load, before that addon initializes.
 function NS.ApplyAddonEntry(addon, entry)
@@ -741,23 +769,59 @@ local function slotMacros(slot, id, subType)
     local getText = C_ActionBar and C_ActionBar.GetActionText or GetActionText
     local ok, label = pcall(getText, slot)
     if not ok or type(label) ~= 'string' or label == '' then label = nil end
-    if not subType and type(id) == 'number' and id >= 1 and id <= total then
+    local resolved = subType == 'spell' or subType == 'item'
+    if not resolved and type(id) == 'number' and id >= 1 and id <= total then
         local name = GetMacroInfo(id)
         if name and (not label or name == label) then return {id} end
     end
     local found = {}
-    if not label then return found end
+    -- A slot without text (a macro with a blank name) can still be told by what it casts.
+    if not label and not resolved then return found end
     for index = 1,total do
         local name = GetMacroInfo(index)
-        if name == label then found[#found+1] = index end
+        if name and (not label or name == label) then found[#found+1] = index end
     end
-    if #found > 1 and subType == 'spell' and GetMacroSpell then
-        -- Several macros share the name: keep the ones that cast the spell the slot shows.
+    if #found > 1 or not label then
+        -- Several macros share the name: keep the ones that cast the spell or use the item the slot shows.
         local narrowed = {}
-        for _,index in ipairs(found) do if GetMacroSpell(index) == id then narrowed[#narrowed+1] = index end end
-        if #narrowed > 0 then found = narrowed end
+        for _,index in ipairs(found) do
+            local shows
+            if subType == 'spell' and GetMacroSpell then shows = GetMacroSpell(index)
+            elseif subType == 'item' and GetMacroItem then
+                local _, link = GetMacroItem(index)
+                shows = type(link) == 'string' and tonumber(link:match('item:(%d+)')) or nil
+            end
+            if shows == id then narrowed[#narrowed+1] = index end
+        end
+        if #narrowed > 0 or not label then found = narrowed end
     end
     return found
+end
+-- The one macro a slot holds, for saving. Macros that still share a name are told apart by the
+-- icon the slot draws; macros identical in every saved field are interchangeable.
+local function slotMacro(slot, id, subType)
+    local found = slotMacros(slot, id, subType)
+    if #found > 1 then
+        local getTexture = C_ActionBar and C_ActionBar.GetActionTexture or GetActionTexture
+        local ok, texture = pcall(getTexture, slot)
+        if ok and texture then
+            local narrowed = {}
+            for _,index in ipairs(found) do
+                local _, icon = GetMacroInfo(index)
+                if icon == texture then narrowed[#narrowed+1] = index end
+            end
+            if #narrowed > 0 then found = narrowed end
+        end
+    end
+    if #found > 1 then
+        local account = NS.MacroLimits()
+        local name, icon, body = GetMacroInfo(found[1])
+        for i = 2,#found do
+            local n, c, b = GetMacroInfo(found[i])
+            if n ~= name or c ~= icon or b ~= body or (found[i] > account) ~= (found[1] > account) then return nil end
+        end
+    end
+    return found[1]
 end
 local function spellForm(name, id)
     local fn = C_Spell and C_Spell[name]
@@ -1072,9 +1136,9 @@ function P.actions.capture(_, report)
                     data[slot] = {kind = kind, id = id, name = info and validLabel(info.name, 64) and info.name or nil}
                 else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
             elseif kind == 'macro' then
-                local found = slotMacros(slot, id, subType)
+                local found = {slotMacro(slot, id, subType)}
                 local name, icon, body
-                if #found == 1 then name, icon, body = api('GetMacroInfo')(found[1]) end
+                if found[1] then name, icon, body = api('GetMacroInfo')(found[1]) end
                 local iconOK = (type(icon) == 'string' and #icon <= 512)
                     or (type(icon) == 'number' and icon == math.floor(icon) and icon >= 1 and icon <= 2147483647)
                 if type(name) == 'string' and #name > 0 and #name <= 64 and iconOK and (body == nil or (type(body) == 'string' and #body <= 1024)) then
@@ -1118,7 +1182,8 @@ function P.actions.restore(data, report)
             elseif action.kind == 'item' then api('PickupItem')(action.id)
             elseif action.kind == 'macro' then
                 local index, exact = findMacro(action.macro)
-                assert(index and exact, L.ERR_MACRO_MISSING); macroIndex = index; api('PickupMacro')(index)
+                assert(index, L.ERR_MACRO_MISSING); macroIndex = index; api('PickupMacro')(index)
+                if not exact then report[#report+1] = T('ACTION_MACRO_CHANGED',slot,action.macro.name) end
             else pickupOther(action) end
             assert(GetCursorInfo(), L.ERR_ACTION_UNAVAILABLE)
             api('PlaceAction')(slot); api('ClearCursor')()
@@ -1150,8 +1215,8 @@ function P.actions.verify(data,audit)
         local matches
         if type(slot) ~= 'number' then matches = true
         elseif action.kind=='macro' then
-            local expected,exact=findMacro(action.macro)
-            matches=exact and slotHolds(slot,action,expected)
+            local expected=findMacro(action.macro)
+            matches=expected and slotHolds(slot,action,expected)
         else matches=slotHolds(slot,action) end
         if not matches then issue(audit,T('VERIFY_ACTION',slot)) end
     end
