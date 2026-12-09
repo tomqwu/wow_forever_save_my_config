@@ -159,6 +159,8 @@ local function entries()
     local list = {}
     if mode == 'snapshots' then
         for index,p in ipairs(NS.db.recoveries) do list[#list+1] = {key=index, profile=p} end
+    elseif mode == 'shared' then
+        for index in ipairs(NS.shared) do list[#list+1] = {key=index, profile=NS.SharedHeader(index)} end
     else
         local names = {}; for name in pairs(NS.db.profiles) do names[#names+1] = name end; table.sort(names)
         for _,name in ipairs(names) do list[#list+1] = {key=name, profile=NS.db.profiles[name]} end
@@ -168,6 +170,15 @@ end
 local function current()
     if selected == nil then return nil end
     if mode == 'snapshots' then return NS.db.recoveries[selected] end
+    if mode == 'shared' then
+        -- Checked in full the first time it is opened; one that fails leaves the list.
+        local p, err = NS.SharedProfile(selected)
+        if not p then
+            selected = nil
+            if err and panel and panel.status then panel.status:SetText(T('SHARED_INVALID',err)) end
+        end
+        return p
+    end
     return NS.db.profiles[selected]
 end
 local function sections()
@@ -259,9 +270,11 @@ local function driftOf(p)
 end
 refresh = function()
     if not panel then return end
+    local p = current()
     local list = entries()
     local pages = math.max(1,math.ceil(#list/ROWS)); page = math.max(1,math.min(page,pages))
-    panel.page:SetText(mode=='snapshots' and T('SNAPSHOT_PAGE',page,pages,#list,NS.MaxRecoveries) or T('PAGE',page,pages,#list))
+    panel.page:SetText(mode=='snapshots' and T('SNAPSHOT_PAGE',page,pages,#list,NS.MaxRecoveries)
+        or mode=='shared' and T('SHARED_PAGE',page,pages,#list) or T('PAGE',page,pages,#list))
     for i,row in ipairs(rows) do
         local item = list[(page-1)*ROWS+i]
         row.key = item and item.key; row:SetShown(item ~= nil)
@@ -276,8 +289,7 @@ refresh = function()
     end
     for key,tab in pairs(tabs) do tab.underline:SetShown(key==mode) end
     panel.empty:SetShown(#list==0)
-    panel.empty:SetText(mode=='snapshots' and L.EMPTY_SNAPSHOTS or L.EMPTY_PROFILES)
-    local p = current()
+    panel.empty:SetText(mode=='snapshots' and L.EMPTY_SNAPSHOTS or mode=='shared' and L.EMPTY_SHARED or L.EMPTY_PROFILES)
     local overview = p and NS.Overview(p)
     panel.help:SetShown(not p); panel.alert:SetShown(p ~= nil)
     for i,cell in ipairs(panel.cells) do
@@ -296,9 +308,9 @@ refresh = function()
         panel.detailMeta:SetText(T('DETAIL_META',p.source.character,p.source.class,date('%Y-%m-%d %H:%M',p.created),p.source.build))
     else
         panel.detailCrest:SetTexture(iconPath)
-        panel.detailName:SetText(mode=='snapshots' and L.RECOVERY or L.TITLE)
+        panel.detailName:SetText(mode=='snapshots' and L.RECOVERY or mode=='shared' and L.SHARED_TITLE or L.TITLE)
         panel.detailMeta:SetText(L.SELECT_PROFILE)
-        panel.help:SetText(mode=='snapshots' and L.SNAPSHOT_HELP or L.EMPTY_DETAILS)
+        panel.help:SetText(mode=='snapshots' and L.SNAPSHOT_HELP or mode=='shared' and L.SHARED_HELP or L.EMPTY_DETAILS)
     end
     panel.caches:SetChecked(NS.IncludeCaches())
     if panel.minimapCheck then panel.minimapCheck:SetChecked(not NS.db.ui.minimapHidden) end
@@ -314,6 +326,7 @@ end
 local function setMode(value)
     mode, selected, page = value, nil, 1
     if value == 'snapshots' and NS.db.recoveries[1] then selected = 1 end
+    if value == 'shared' and NS.shared[1] then selected = 1 end
     if value == 'profiles' then NS.LoadDefaultProfile() end
     refresh()
 end
@@ -482,9 +495,10 @@ local function buildHeader()
 end
 local function buildList()
     local list = card(body,18,-118,300,462)
-    for i,spec in ipairs({{'profiles',L.TAB_PROFILES},{'snapshots',L.TAB_SNAPSHOTS}}) do
-        local tab = button(list,spec[2],10+(i-1)*142,-10,136,function() setMode(spec[1]) end)
+    for i,spec in ipairs({{'profiles',L.TAB_PROFILES},{'snapshots',L.TAB_SNAPSHOTS},{'shared',L.TAB_SHARED}}) do
+        local tab = button(list,spec[2],10+(i-1)*94,-10,90,function() setMode(spec[1]) end)
         if spec[1]=='snapshots' then tip(tab,L.TIP_SNAPSHOTS) end
+        if spec[1]=='shared' then tip(tab,L.TIP_SHARED) end
         tab.underline = tab:CreateTexture(nil,'OVERLAY')
         tab.underline:SetColorTexture(GOLD[1],GOLD[2],GOLD[3],1)
         tab.underline:SetPoint('BOTTOMLEFT',4,0); tab.underline:SetPoint('BOTTOMRIGHT',-4,0); tab.underline:SetHeight(2)
@@ -699,6 +713,7 @@ local function buildActions()
         dialog.input:SetFocus(); dialog.input:HighlightText()
     end),L.TIP_RENAME)
     tip(button(body,L.DELETE,798,-544,68,function()
+        if mode=='shared' then status(L.SHARED_READONLY); return end
         local p = current(); if not p then status(L.DELETE_SELECT); return end
         local key, snapshot = selected, mode=='snapshots'
         showDialog(L.DELETE_TITLE,T(snapshot and 'DELETE_SNAPSHOT_PROMPT' or 'DELETE_PROMPT',p.name),L.DELETE_ACTION,function()
@@ -733,6 +748,7 @@ end
 function NS.OpenUI()
     if mode=='profiles' and (not selected or not NS.db.profiles[selected]) then NS.LoadDefaultProfile() end
     if mode=='snapshots' and not NS.db.recoveries[selected or 0] then selected = NS.db.recoveries[1] and 1 or nil end
+    if mode=='shared' and not NS.shared[selected or 0] then selected = NS.shared[1] and 1 or nil end
     driftProfile = nil
     if panel then panel:Show(); suggestName(); refresh(); return end
     panel = window('ForeverConfigWindow',980,640+GUIDE_HEIGHT,nil,'main')

@@ -1,6 +1,6 @@
 local _, NS = ...
 local C, P = NS.Codec, NS.Providers
-NS.Version = '0.26.5'
+NS.Version = '0.27.0'
 NS.Sections = {'bindings', 'macros', 'addons', 'cvars', 'actions', 'editmode', 'chat', 'addonlist', 'talents'}
 local L,T=NS.L,NS.Text
 NS.Labels = {}
@@ -399,6 +399,59 @@ function NS.Import(text, name)
     return p,checksum
 end
 function NS.Export(profile) NS.Validate(profile); return C.Export(profile) end
+-- Other accounts ---------------------------------------------------------------
+-- Shared.lua holds the profiles of every game account on this computer, as copied from their
+-- saved files by scripts/sync_accounts.py. They are listed after a check of the few fields the
+-- list shows; a profile is copied within the codec's limits and fully validated when it is first
+-- opened, exactly like an import, and is never stored in this account's saved data.
+NS.shared = {}
+NS.MaxShared = 60
+local function sharedHeader(p)
+    return type(p) == 'table' and p.schema == 1 and str(p.name,80) and #p.name > 0
+        and type(p.source) == 'table' and safeText(p.source.character,160) and safeText(p.source.class,32)
+        and safeText(p.source.build,64) and integer(p.created,0,9999999999) and type(p.data) == 'table'
+end
+function NS.LoadShared()
+    local raw, list, seen = NS.SharedRaw, {}, {}
+    NS.SharedRaw = nil
+    -- This account's own profiles are in the file too: leave out anything saved here.
+    for _,p in pairs(NS.db.profiles) do
+        if type(p) == 'table' and type(p.source) == 'table' then seen[tostring(p.created)..'\0'..tostring(p.source.character)] = true end
+    end
+    if type(raw) == 'table' then
+        for index = 1,math.min(#raw,NS.MaxShared) do
+            local p = raw[index]
+            if sharedHeader(p) then
+                local key = p.created..'\0'..p.source.character
+                if not seen[key] then seen[key] = true; list[#list+1] = {raw = p} end
+            end
+        end
+    end
+    table.sort(list,function(a,b)
+        if a.raw.name:lower() ~= b.raw.name:lower() then return a.raw.name:lower() < b.raw.name:lower() end
+        return a.raw.created > b.raw.created
+    end)
+    NS.shared = list
+end
+-- What the list shows for an entry: the validated profile once opened, the checked header before.
+function NS.SharedHeader(index)
+    local entry = NS.shared[index]
+    return entry and (entry.profile or entry.raw)
+end
+function NS.SharedProfile(index)
+    local entry = NS.shared[index]
+    if not entry then return nil end
+    if not entry.profile then
+        local ok, result = pcall(function()
+            local copy = C.Copy(entry.raw)
+            copy.recovery = nil
+            return NS.Validate(copy)
+        end)
+        if not ok then table.remove(NS.shared,index); return nil, tostring(result) end
+        entry.profile, entry.raw = result, nil
+    end
+    return entry.profile
+end
 function NS.CurrentCharacter()
     return (UnitName and UnitName('player') or '?')..' - '..(GetRealmName and GetRealmName() or '?')
 end

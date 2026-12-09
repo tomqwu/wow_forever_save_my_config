@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 from package import ADDON, ROOT
 import registry
+from sync_accounts import MARKER as GENERATED
 
 
 def digest(path):
@@ -19,19 +20,30 @@ def digest(path):
 def install(target, manifest, scan=False):
     files = {p.relative_to(ADDON).as_posix(): p for p in ADDON.rglob('*') if p.is_file()}
     previous = json.loads(manifest.read_text()) if manifest.exists() else {}
+    # Shared.lua written by sync_accounts.py holds the other accounts' profiles: leave it in place.
+    shared = target / 'Shared.lua'
+    keep = set()
+    if shared.is_file():
+        with shared.open('rb') as handle:
+            if handle.read(len(GENERATED)) == GENERATED.encode():
+                keep.add('Shared.lua')
     if target.exists():
         for path in target.rglob('*'):
             if not path.is_file():
                 continue
             relative = path.relative_to(target).as_posix()
+            if relative in keep:
+                continue
             if relative not in files or (digest(path) != digest(files[relative]) and digest(path) != previous.get(relative)):
                 raise SystemExit(f'Preserving unexpected local file/edit: {path}')
     for relative, source in files.items():
+        if relative in keep:
+            continue
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
         assert destination.read_bytes() == source.read_bytes()
-    digests = {name: digest(source) for name, source in sorted(files.items())}
+    digests = {name: digest(source) for name, source in sorted(files.items()) if name not in keep}
     scanned = None
     if scan:
         # TOC declarations only. Scan before writing so a refused folder leaves the bundled registry.

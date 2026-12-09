@@ -11,6 +11,9 @@ import registry
 import package
 import install
 import release_guard
+import shutil
+import subprocess
+import sync_accounts
 
 
 class ToolsTests(unittest.TestCase):
@@ -105,6 +108,73 @@ class ToolsTests(unittest.TestCase):
             install.install(target, manifest, scan=True)  # its own scanned registry is not an unexpected edit
             install.install(target, manifest)  # without --scan the bundled registry returns
             self.assertEqual((target / 'Registry.lua').read_bytes(), (ROOT / 'addons/ForeverSaveMyConfig/Registry.lua').read_bytes())
+
+    SAVED = (
+        'ForeverSaveMyConfigDB = {\n["schema"] = 1,\n["profiles"] = {\n["Tank \\"main\\""] = {\n'
+        '["schema"] = 1,\n["name"] = "Tank \\"main\\"",\n["created"] = 1700000000,\n'
+        '["source"] = {\n["character"] = "Imp-Realm",\n["class"] = "WARLOCK",\n["build"] = "1.16.1",\n},\n'
+        '["data"] = {\n["cvars"] = {\n["scale"] = -0.5,\n["note"] = "a\\\nb",\n["on"] = true,\n},\n'
+        '["macros"] = {\n{\n["name"] = "One",\n}, -- [1]\n{\n["name"] = "Two",\n}, -- [2]\n"x", -- [3]\n1e3, -- [4]\n},\n},\n},\n},\n["ui"] = {\n},\n}\n')
+
+    def client(self, root, accounts):
+        (root / 'Interface/AddOns').mkdir(parents=True)
+        install.install(root / 'Interface/AddOns/ForeverSaveMyConfig', root / 'manifest.json')
+        for name, text in accounts.items():
+            folder = root / 'WTF/Account' / name / 'SavedVariables'
+            folder.mkdir(parents=True)
+            (folder / 'ForeverSaveMyConfigDB.lua').write_text(text)
+            (folder / 'Private.lua').write_text('SomethingElse = { secret = 1 }')
+
+    def test_sync_accounts_copies_profiles_as_data_and_survives_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.client(root, {'111#1': self.SAVED, '222#2': self.SAVED.replace('Imp-Realm', 'Alt-Realm'), '333#3': 'Unrelated = 1\n'})
+            sync_accounts.sync(root)
+            shared = root / 'Interface/AddOns/ForeverSaveMyConfig/Shared.lua'
+            text = shared.read_text()
+            self.assertTrue(text.startswith(sync_accounts.MARKER))
+            self.assertIn('Imp-Realm', text)
+            self.assertIn('Alt-Realm', text)
+            for private in ('111#1', '222#2', 'secret', 'SomethingElse'):
+                self.assertNotIn(private, text)
+            stamp = shared.stat().st_mtime_ns
+            sync_accounts.sync(root)
+            self.assertEqual(shared.stat().st_mtime_ns, stamp, 'an unchanged result is not rewritten')
+            # An addon update keeps the generated file instead of refusing or replacing it.
+            install.install(shared.parent, root / 'manifest.json')
+            self.assertEqual(shared.read_text(), text)
+
+    def test_sync_accounts_refuses_anything_but_data(self):
+        for bad in ('os.execute("x")', 'function() end', 'SomeGlobal', '{ [f()] = 1 }'):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.client(root, {'111#1': self.SAVED, '222#2': 'ForeverSaveMyConfigDB = {\n["profiles"] = ' + bad + ',\n}\n'})
+                shared = root / 'Interface/AddOns/ForeverSaveMyConfig/Shared.lua'
+                before = shared.read_text()
+                with mock.patch.object(sync_accounts.time, 'sleep'), self.assertRaises(SystemExit):
+                    sync_accounts.sync(root)
+                self.assertEqual(shared.read_text(), before, bad)
+
+    @unittest.skipUnless(shutil.which('lua5.1'), 'needs lua5.1')
+    def test_sync_accounts_output_loads_identically_however_it_is_split(self):
+        saved = sync_accounts.parse_saved(self.SAVED)
+        profiles = sync_accounts.profiles_of(saved)
+        self.assertEqual(len(profiles), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'whole.lua').write_text(sync_accounts.render(profiles, stamp=1))
+            (root / 'split.lua').write_text(sync_accounts.render(profiles, chunk=2, stamp=1))
+            (root / 'compare.lua').write_text(
+                'local function load(name) local NS = {}; assert(loadfile(name))("x", NS); return NS.SharedRaw end\n'
+                'local function same(a, b) if type(a) ~= "table" or type(b) ~= "table" then return a == b end\n'
+                '  for k, v in pairs(a) do if not same(v, b[k]) then return false end end\n'
+                '  for k in pairs(b) do if a[k] == nil then return false end end return true end\n'
+                'local a, b = load(arg[1]), load(arg[2])\n'
+                'local p = a[1]\n'
+                'assert(#a == 1 and same(a, b) and p.name == \'Tank "main"\' and p.created == 1700000000)\n'
+                'assert(p.data.cvars.scale == -0.5 and p.data.cvars.note == "a\\nb" and p.data.cvars.on == true)\n'
+                'assert(p.data.macros[2].name == "Two" and p.data.macros[3] == "x" and p.data.macros[4] == 1000)\n')
+            subprocess.run(['lua5.1', str(root / 'compare.lua'), str(root / 'whole.lua'), str(root / 'split.lua')], check=True)
 
     def test_versions_match(self):
         import re

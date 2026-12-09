@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.27.0
+
+- **Accounts tab.** Profiles saved by your other game accounts on the same computer are listed in a third tab next to **Profiles** and **Snapshots**. They can be inspected, restored and exported, not changed.
+- **Sync script.** The game never shows an addon another account's saved data, so `scripts/sync_accounts.py`, run outside the game, reads the addon's own saved file from each account folder and writes the profiles into the installed addon as `Shared.lua`. It copies data only, stops if a file holds anything else, and never writes account folder names. On macOS `--watch-install` adds a launch agent that syncs whenever an account saves; `--watch-remove` removes it.
+- A profile from another account is checked like an import when it is first opened and is never stored in the current account's saved data. This account's own profiles are left out of the list.
+- `scripts/install.py` keeps a generated `Shared.lua` across updates.
+- **Restart the game once** after this update: it adds a file to the addon, which `/reload` does not pick up.
+- Tested with mocked client APIs and synthetic saved files only; not yet confirmed in the live game.
+
 ## 0.26.5
 
 - **Macros with the same or a blank name keep their bar slots.** A slot holding one of several same-named macros (often macros named with a space to hide the text) could not be identified and was left out of the save, so it stayed empty after switching profiles. Such macros are now told apart by the spell or item they show and by their icon, and a slot with no text is identified the same way. **Save the profile again** to record the slots that were left out.

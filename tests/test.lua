@@ -153,7 +153,7 @@ C_SpellBook={GetNumSpellBookSkillLines=function() return 1 end,
         if bank==Enum.SpellBookSpellBank.Pet then if i==2 then cursor={kind='petaction',pet={token='PET_ACTION_WAIT'}} end
         elseif i==2 then cursor={kind='flyout',id=55} end
     end}
-load('Providers'); load('Profiles')
+load('Providers'); load('Shared'); load('Profiles')
 local all = {bindings=true,macros=true,addons=true,cvars=true,actions=true}
 local function reset()
     combat=false; active=1; loaded=1; chatDefaults(); unjoined={}; petDefaults()
@@ -1148,6 +1148,27 @@ test('difference alert: yellow for a few unsaved changes, red for many, none for
     cvars.autoLootDefault='1'; w:Hide(); NS.OpenUI()
     assert(w.detailName.content=='Drift' and NS.Drift(p)==0)
     click('Snapshots'); assert(w.help.shown and not w.alert.shown and not w.cells[1].title.shown); click('Profiles')
+end)
+test('other accounts: listed after a header check, validated when opened, read-only in the window',function()
+    reset(); local mine=NS.Save('Mine',all)
+    local other=copy(mine); other.name='Theirs'; other.created=mine.created+5; other.source.character='Alt-Realm'
+    local bad=copy(other); bad.name='Broken'; bad.created=other.created+1; bad.data.bogus={}
+    -- The file holds this account's own profile, a duplicate, junk and one profile that will not validate.
+    NS.SharedRaw={copy(mine),other,bad,{name='junk'},'text',copy(other)}
+    NS.LoadShared()
+    assert(#NS.shared==2 and NS.SharedRaw==nil and NS.SharedHeader(1).name=='Broken' and NS.SharedHeader(2).name=='Theirs')
+    local p,err=NS.SharedProfile(1); assert(p==nil and err and #NS.shared==1,'an invalid profile leaves the list')
+    p=NS.SharedProfile(1); assert(p.name=='Theirs' and p~=other and NS.SharedProfile(1)==p,'validated once, as a copy')
+    assert(NS.db.profiles.Theirs==nil,'never stored in this account')
+    NS.OpenUI(); local w=ForeverConfigWindow
+    click('Accounts'); assert(w.detailName.content=='Theirs' and w.page.content:find('1 from other accounts',1,true))
+    click('Delete'); assert(w.status.content=='Profiles from other accounts cannot be changed here.' and #NS.shared==1)
+    click('Rename'); assert(not ForeverConfigDialog.shown)
+    cvars.autoLootDefault='0'; click('Review & restore'); click('Apply selected')
+    assert(cvars.autoLootDefault=='1' and NS.db.profiles.Theirs==nil,'a profile from another account restores like any other')
+    click('Close'); click('Profiles')
+    NS.shared={}; click('Accounts'); assert(w.empty.shown and w.empty.content:find('No profiles from other accounts yet',1,true)); click('Profiles')
+    w:Hide()
 end)
 test('oversized addon data: the largest values are left out with a note instead of failing the save',function()
     reset(); local C=NS.Codec; local limit=C.maxNodes
