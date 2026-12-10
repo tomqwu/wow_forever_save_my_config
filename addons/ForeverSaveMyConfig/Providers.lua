@@ -763,66 +763,6 @@ NS.ActionSlots = {{1,120},{145,180}}
 -- ("macro", itemID, "item") when the macro currently resolves to a spell or item, as
 -- ActionButton.lua's spell-alert handling shows. The id is the macro index only without a
 -- sub type. The slot's text is the macro's name, so the macro is found without touching the bar.
-local function slotMacros(slot, id, subType)
-    local account, character = NS.MacroLimits()
-    local total = account + character
-    local getText = C_ActionBar and C_ActionBar.GetActionText or GetActionText
-    local ok, label = pcall(getText, slot)
-    if not ok or type(label) ~= 'string' or label == '' then label = nil end
-    local resolved = subType == 'spell' or subType == 'item'
-    if not resolved and type(id) == 'number' and id >= 1 and id <= total then
-        local name = GetMacroInfo(id)
-        if name and (not label or name == label) then return {id} end
-    end
-    local found = {}
-    -- A slot without text (a macro with a blank name) can still be told by what it casts.
-    if not label and not resolved then return found end
-    for index = 1,total do
-        local name = GetMacroInfo(index)
-        if name and (not label or name == label) then found[#found+1] = index end
-    end
-    if #found > 1 or not label then
-        -- Several macros share the name: keep the ones that cast the spell or use the item the slot shows.
-        local narrowed = {}
-        for _,index in ipairs(found) do
-            local shows
-            if subType == 'spell' and GetMacroSpell then shows = GetMacroSpell(index)
-            elseif subType == 'item' and GetMacroItem then
-                local _, link = GetMacroItem(index)
-                shows = type(link) == 'string' and tonumber(link:match('item:(%d+)')) or nil
-            end
-            if shows == id then narrowed[#narrowed+1] = index end
-        end
-        if #narrowed > 0 or not label then found = narrowed end
-    end
-    return found
-end
--- The one macro a slot holds, for saving. Macros that still share a name are told apart by the
--- icon the slot draws; macros identical in every saved field are interchangeable.
-local function slotMacro(slot, id, subType)
-    local found = slotMacros(slot, id, subType)
-    if #found > 1 then
-        local getTexture = C_ActionBar and C_ActionBar.GetActionTexture or GetActionTexture
-        local ok, texture = pcall(getTexture, slot)
-        if ok and texture then
-            local narrowed = {}
-            for _,index in ipairs(found) do
-                local _, icon = GetMacroInfo(index)
-                if icon == texture then narrowed[#narrowed+1] = index end
-            end
-            if #narrowed > 0 then found = narrowed end
-        end
-    end
-    if #found > 1 then
-        local account = NS.MacroLimits()
-        local name, icon, body = GetMacroInfo(found[1])
-        for i = 2,#found do
-            local n, c, b = GetMacroInfo(found[i])
-            if n ~= name or c ~= icon or b ~= body or (found[i] > account) ~= (found[1] > account) then return nil end
-        end
-    end
-    return found[1]
-end
 local function spellForm(name, id)
     local fn = C_Spell and C_Spell[name]
     if not fn then return nil end
@@ -835,6 +775,92 @@ local function sameSpell(a, b)
     if type(a) ~= 'number' or type(b) ~= 'number' then return false end
     return (spellForm('GetBaseSpell',a) or a) == (spellForm('GetBaseSpell',b) or b)
         or spellForm('GetOverrideSpell',b) == a or spellForm('GetOverrideSpell',a) == b
+end
+-- Which macro is in a slot. The client does not say, so every clue it does give is used, each
+-- one narrowing the candidates only when at least one macro fits it: the slot's text (the macro's
+-- name, missing for a blank name), the spell or item the slot reports, the icon it draws and the
+-- spell's name in the macro's text. proven is false when no clue fitted any macro.
+local function keepFitting(list, fits)
+    local out = {}
+    for _,index in ipairs(list) do if fits(index) then out[#out+1] = index end end
+    if #out > 0 then return out, true end
+    return list, false
+end
+local function slotTexture(slot)
+    local getTexture = C_ActionBar and C_ActionBar.GetActionTexture or GetActionTexture
+    local ok, texture = pcall(getTexture, slot)
+    return ok and texture or nil
+end
+local function spellName(id)
+    local ok, name = pcall(function()
+        if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+        return (GetSpellInfo(id))
+    end)
+    return ok and type(name) == 'string' and name ~= '' and name:lower() or nil
+end
+local function macroCandidates(slot, id, subType)
+    local account, character = NS.MacroLimits()
+    local total = account + character
+    local getText = C_ActionBar and C_ActionBar.GetActionText or GetActionText
+    local ok, label = pcall(getText, slot)
+    if not ok or type(label) ~= 'string' or label == '' then label = nil end
+    local resolved = subType == 'spell' or subType == 'item'
+    if not resolved and type(id) == 'number' and id >= 1 and id <= total then
+        local name = GetMacroInfo(id)
+        if name and (not label or name == label) then return {id}, true end
+    end
+    local found, proven, fitted = {}, false, false
+    for index = 1,total do if GetMacroInfo(index) then found[#found+1] = index end end
+    if label then
+        found, fitted = keepFitting(found, function(index) return (GetMacroInfo(index)) == label end)
+        proven = proven or fitted
+    end
+    if subType == 'spell' and GetMacroSpell then
+        -- The id alone on this engine; name, rank, id on older ones. A rank or a talent's
+        -- replacement of the same spell counts.
+        found, fitted = keepFitting(found, function(index)
+            local first, _, third = GetMacroSpell(index)
+            return sameSpell(first, id) or sameSpell(third, id)
+        end)
+        proven = proven or fitted
+    elseif subType == 'item' and GetMacroItem then
+        found, fitted = keepFitting(found, function(index)
+            local _, link = GetMacroItem(index)
+            return type(link) == 'string' and tonumber(link:match('item:(%d+)')) == id
+        end)
+        proven = proven or fitted
+    end
+    local texture = slotTexture(slot)
+    if texture and (#found > 1 or not proven) then
+        found, fitted = keepFitting(found, function(index) local _, icon = GetMacroInfo(index); return icon == texture end)
+        proven = proven or fitted
+    end
+    local casts = subType == 'spell' and (#found > 1 or not proven) and spellName(id)
+    if casts then
+        found, fitted = keepFitting(found, function(index)
+            local _, _, body = GetMacroInfo(index)
+            return type(body) == 'string' and body:lower():find(casts, 1, true) ~= nil
+        end)
+        proven = proven or fitted
+    end
+    return found, proven
+end
+local function slotMacros(slot, id, subType)
+    local found, proven = macroCandidates(slot, id, subType)
+    return proven and found or {}
+end
+-- The one macro a slot holds, for saving. Macros identical in every saved field are interchangeable.
+local function slotMacro(slot, id, subType)
+    local found = slotMacros(slot, id, subType)
+    if #found > 1 then
+        local account = NS.MacroLimits()
+        local name, icon, body = GetMacroInfo(found[1])
+        for i = 2,#found do
+            local n, c, b = GetMacroInfo(found[i])
+            if n ~= name or c ~= icon or b ~= body or (found[i] > account) ~= (found[1] > account) then return nil end
+        end
+    end
+    return found[1]
 end
 local function slotHolds(slot, action, macroIndex)
     local kind, id, subType = GetActionInfo(slot)
@@ -1109,6 +1135,7 @@ P.actions = {}
 function P.actions.capture(_, report)
     local data = {bars = barToggles(), pet = capturePet()}
     local account = NS.MacroLimits()
+    NS.unknownMacroSlots = 0
     local read = api('GetActionInfo')
     for _,range in ipairs(NS.ActionSlots) do
         for slot = range[1],range[2] do
@@ -1143,7 +1170,11 @@ function P.actions.capture(_, report)
                     or (type(icon) == 'number' and icon == math.floor(icon) and icon >= 1 and icon <= 2147483647)
                 if type(name) == 'string' and #name > 0 and #name <= 64 and iconOK and (body == nil or (type(body) == 'string' and #body <= 1024)) then
                     data[slot] = {kind = kind, macro = {name = name, icon = icon, body = body or '', character = found[1] > account}}
-                else report[#report+1] = T('ACTION_MACRO_UNKNOWN',slot) end
+                else
+                    -- Say what the client reported, so the cause can be found from the note alone.
+                    report[#report+1] = T('ACTION_MACRO_UNKNOWN',slot,tostring(subType or 'macro')..' '..tostring(id))
+                    NS.unknownMacroSlots = (NS.unknownMacroSlots or 0)+1
+                end
             else report[#report+1] = T('ACTION_UNSUPPORTED',slot,tostring(kind)) end
         end
     end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.3
+
+- **Macro slots are identified by every clue the client gives.** The client does not say which macro is in a slot, and the addon relied mostly on the text under the button, which a macro with a blank name does not have. A slot it could not identify was left out of the save, so a later restore kept whatever was in that slot, for example a spell another profile had put there. The slot's text, the spell or item it reports (including another rank of the same spell), the icon it draws and the spell's name in the macro's text are now all used.
+- **A save that misses a macro slot says so.** The message after saving names how many macro slots are not in the save, and the capture note shows what the client reported for the slot.
+- **Save the profile again** to record slots that earlier saves left out.
+- Tested with mocked client APIs only; not yet confirmed in the live game.
+
 ## 0.27.2
 
 - **Sync script accepts gaps in lists.** The game writes `nil` for an empty position in a list, and `inf` or `nan` for those numbers; the script refused the whole file on the first one. They are now copied as data. They are still refused as table keys. The addon itself is unchanged apart from the version.

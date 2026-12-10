@@ -1054,6 +1054,34 @@ test('macros that share or hide their name keep their bar slots; an edited macro
     assert(actions[7] and actions[7].id==1 and report:find('no longer the saved text',1,true),report)
     GetActionInfo=realInfo; C_ActionBar=nil; GetMacroSpell=nil
 end)
+test('a macro slot is identified by any clue the client gives, and a save that misses one says so',function()
+    reset()
+    -- One macro with a blank name and its own icon, casting spell 9000; no text on the bar.
+    macros[7]={name=' ',icon=77,body='#showtooltip\n/cast [mod] Other; Searing Pain'}; actions[9]={kind='macro',id=7}
+    local realInfo=GetActionInfo
+    GetActionInfo=function(slot)
+        local a=actions[slot]; if not a then return end
+        if a.kind=='macro' and a.id==7 then return 'macro',9000,'spell' end
+        return a.kind,a.id
+    end
+    C_ActionBar={GetActionText=function() return nil end}
+    local function saved() return NS.Capture('Clue',{actions=true}).data.actions[9] end
+    assert(saved()==nil and NS.unknownMacroSlots==1,'no clue fits: the slot is left out and counted')
+    -- An older engine's GetMacroSpell: name, rank, id.
+    GetMacroSpell=function(index) if index==7 then return 'Searing Pain','Rank 6',9000 end end
+    assert(saved().macro.body:find('Searing Pain',1,true) and NS.unknownMacroSlots==0); GetMacroSpell=nil
+    -- Only the icon the slot draws.
+    C_ActionBar.GetActionTexture=function(slot) return slot==9 and 77 or nil end
+    assert(saved().macro.icon==77); C_ActionBar.GetActionTexture=nil
+    -- Only the spell's name in the macro's text.
+    C_Spell.GetSpellName=function(id) return id==9000 and 'Searing Pain' or nil end
+    assert(saved().macro.name==' '); C_Spell.GetSpellName=nil
+    -- The window says so when a slot is missing from the save.
+    NS.OpenUI(); local w=ForeverConfigWindow; w.name:SetText('Clue'); click('Save current setup')
+    assert(w.status.content:find('1 macro slot(s) on the action bars could not be identified',1,true),w.status.content)
+    assert(table.concat(NS.db.profiles.Clue.warnings,'\n'):find('could not be identified (spell 9000)',1,true))
+    w.name:SetText(''); w:Hide(); GetActionInfo=realInfo; C_ActionBar=nil
+end)
 test('addon data: AceDB defaults are laid back over restored data',function()
     reset(); local p=NS.Capture('Test',all)
     local calls=0

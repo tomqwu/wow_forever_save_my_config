@@ -663,7 +663,10 @@ local function buildActions()
             if not ok then status(tostring(job)); return end
             runJob(job,T('SAVING',name),function(done)
                 local p = done.profile
-                selectProfile(p.name); driftProfile = nil; refresh(); status(T('SAVED',p.name))
+                selectProfile(p.name); driftProfile = nil; refresh()
+                -- A macro slot left out of the save would silently keep whatever a later restore finds there.
+                local unknown = p.data.actions and NS.unknownMacroSlots or 0
+                status(unknown > 0 and T('SAVED_MACROS_UNKNOWN',p.name,unknown) or T('SAVED',p.name))
             end)
         end
         local existing = NS.db.profiles[name]
