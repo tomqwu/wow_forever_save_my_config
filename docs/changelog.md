@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.4
+
+- **Macro slots no clue identifies are read from the cursor.** For a macro slot that the name, spell, icon and macro text cannot identify, saving now lifts the macro off the button, reads which macro the cursor holds and puts it straight back, as dragging it off and on again would. You may hear the pick-up sound once per such slot. It is skipped when something is already on the cursor; the slot is then left out with the usual warning. If the button does not take the macro back, it is placed again by its index.
+- A restore check or the "matches your current setup" comparison no longer reports a difference for a macro slot it has no way to tell apart.
+- **Save the profile again** to record slots that earlier saves left out.
+- Tested with mocked client APIs only; not yet confirmed in the live game.
+
 ## 0.27.3
 
 - **Macro slots are identified by every clue the client gives.** The client does not say which macro is in a slot, and the addon relied mostly on the text under the button, which a macro with a blank name does not have. A slot it could not identify was left out of the save, so a later restore kept whatever was in that slot, for example a spell another profile had put there. The slot's text, the spell or item it reports (including another rank of the same spell), the icon it draws and the spell's name in the macro's text are now all used.

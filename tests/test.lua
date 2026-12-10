@@ -111,7 +111,7 @@ end
 _G.addonListMock=addonListMock
 local actions,cursor
 GetActionInfo = function(slot) local a=actions[slot]; if a then return a.kind,a.id end end
-GetCursorInfo = function() return cursor and cursor.kind end
+GetCursorInfo = function() if cursor then return cursor.kind, cursor.id end end
 ClearCursor = function() cursor=nil end
 PickupAction = function(slot) cursor=actions[slot]; actions[slot]=nil end
 PickupItem = function(id) if id ~= 999 then cursor={kind='item',id=id} end end
@@ -1009,7 +1009,11 @@ test('action bars: macro slots that report a spell, bars 6-8 and replaced spells
     -- Two macros share a name: the one casting the slot's spell is saved.
     macros[5]={name='Pet',icon=3,body='/cast Other'}; macroSpell[5]=8005; actions[150]={kind='macro',id=5}
     assert(NS.Capture('Twins',{actions=true}).data.actions[150].macro.body=='/cast Other')
-    macroSpell[5]=8001; local twins=NS.Capture('Unknown',{actions=true})
+    -- Both cast the same spell: no clue separates them, so the macro is lifted and put back to see which it is.
+    macroSpell[5]=8001; local twins=NS.Capture('Lifted',{actions=true})
+    assert(twins.data.actions[150].macro.body=='/cast Other' and actions[150].kind=='macro' and actions[150].id==5 and not GetCursorInfo())
+    -- With something already on the cursor the bar is not touched and the slot is left out with a note.
+    cursor={kind='item',id=4}; twins=NS.Capture('Unknown',{actions=true}); cursor=nil
     assert(twins.data.actions[150]==nil and table.concat(twins.warnings,'\n'):find('slot 150 holds a macro that could not be identified',1,true))
     macros[5]=nil; macroSpell[5]=nil; actions[150]={kind='macro',id=1}
     -- A talent replaced spell 77 with 78: only the base can be picked up, and the slot reports 78.
@@ -1066,7 +1070,9 @@ test('a macro slot is identified by any clue the client gives, and a save that m
     end
     C_ActionBar={GetActionText=function() return nil end}
     local function saved() return NS.Capture('Clue',{actions=true}).data.actions[9] end
-    assert(saved()==nil and NS.unknownMacroSlots==1,'no clue fits: the slot is left out and counted')
+    -- Lifting the macro is the last resort; with that unavailable too the slot is left out and counted.
+    local realPickup=PickupAction; PickupAction=function() end
+    assert(saved()==nil and NS.unknownMacroSlots==1 and actions[9].id==7,'no clue fits: the slot is left out and counted')
     -- An older engine's GetMacroSpell: name, rank, id.
     GetMacroSpell=function(index) if index==7 then return 'Searing Pain','Rank 6',9000 end end
     assert(saved().macro.body:find('Searing Pain',1,true) and NS.unknownMacroSlots==0); GetMacroSpell=nil
@@ -1080,6 +1086,12 @@ test('a macro slot is identified by any clue the client gives, and a save that m
     NS.OpenUI(); local w=ForeverConfigWindow; w.name:SetText('Clue'); click('Save current setup')
     assert(w.status.content:find('1 macro slot(s) on the action bars could not be identified',1,true),w.status.content)
     assert(table.concat(NS.db.profiles.Clue.warnings,'\n'):find('could not be identified (spell 9000)',1,true))
+    PickupAction=realPickup
+    assert(saved().macro.icon==77 and NS.unknownMacroSlots==0 and actions[9].id==7 and not GetCursorInfo(),'lifted, read and put back')
+    -- The slot refuses the macro back: it is placed again by its index.
+    local realPlace,refused=PlaceAction,true
+    PlaceAction=function(slot) if refused then refused=false; return end; realPlace(slot) end
+    assert(saved().macro.icon==77 and actions[9] and actions[9].id==7 and not GetCursorInfo()); PlaceAction=realPlace
     w.name:SetText(''); w:Hide(); GetActionInfo=realInfo; C_ActionBar=nil
 end)
 test('addon data: AceDB defaults are laid back over restored data',function()

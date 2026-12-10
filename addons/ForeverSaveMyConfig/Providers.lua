@@ -862,6 +862,27 @@ local function slotMacro(slot, id, subType)
     end
     return found[1]
 end
+-- Last resort for a slot no clue identifies: lift the macro, read which one the cursor holds and
+-- put it straight back, as dragging it off and on again would. Never in combat or with something
+-- already on the cursor. If the slot does not take it back the macro is placed again by its index.
+local function macroByPickup(slot)
+    if not (PickupAction and PlaceAction and GetCursorInfo and PickupMacro) then return nil end
+    if (InCombatLockdown and InCombatLockdown()) or GetCursorInfo() then return nil end
+    local ok, index = pcall(function()
+        PickupAction(slot)
+        local kind, id = GetCursorInfo()
+        if kind then PlaceAction(slot) end
+        if kind ~= 'macro' or type(id) ~= 'number' then return nil end
+        if GetActionInfo(slot) ~= 'macro' then
+            if GetCursorInfo() then ClearCursor() end
+            PickupMacro(id); PlaceAction(slot)
+        end
+        return id
+    end)
+    local account, character = NS.MacroLimits()
+    if ok and type(index) == 'number' and index >= 1 and index <= account+character and GetMacroInfo(index) then return index end
+    return nil
+end
 local function slotHolds(slot, action, macroIndex)
     local kind, id, subType = GetActionInfo(slot)
     if action.kind == 'empty' then return kind == nil end
@@ -872,7 +893,10 @@ local function slotHolds(slot, action, macroIndex)
     end
     if kind ~= action.kind then return false end
     if kind == 'macro' then
-        for _,index in ipairs(slotMacros(slot, id, subType)) do if index == macroIndex then return true end end
+        local found, proven = macroCandidates(slot, id, subType)
+        -- With no clue to go by, a comparison cannot tell macros apart: do not report a difference.
+        if not proven then return true end
+        for _,index in ipairs(found) do if index == macroIndex then return true end end
         return false
     end
     if kind == 'spell' then return id == action.id or sameSpell(id, action.id) end
@@ -1163,7 +1187,7 @@ function P.actions.capture(_, report)
                     data[slot] = {kind = kind, id = id, name = info and validLabel(info.name, 64) and info.name or nil}
                 else report[#report+1] = T('ACTION_UNSUPPORTED',slot,kind..' '..tostring(id)) end
             elseif kind == 'macro' then
-                local found = {slotMacro(slot, id, subType)}
+                local found = {slotMacro(slot, id, subType) or macroByPickup(slot)}
                 local name, icon, body
                 if found[1] then name, icon, body = api('GetMacroInfo')(found[1]) end
                 local iconOK = (type(icon) == 'string' and #icon <= 512)
