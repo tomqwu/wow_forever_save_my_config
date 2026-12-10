@@ -29,7 +29,7 @@ An import never changes player settings. Restore uses only the explicitly select
 
 ## Validation
 
-`python3 scripts/check.py` checks Lua 5.1 syntax and runs mocked Lua and Python tests. Lua tests cover serialization, malformed imports, resource limits, both binding scopes, active-set persistence, rollback, combat rejection, macro merge/capacity, action-bar restoration, missing actions, safe addon globals, preserved table references, recovery snapshots, profile limits, and GUI construction/callbacks. The mocked renderer cannot verify actual layout, font clipping, client taint, or protected API behavior.
+`python3 scripts/check.py` checks Lua 5.1 syntax and runs mocked Lua and Python tests. Lua tests cover serialization, malformed imports, resource limits, both binding scopes, active-set persistence, rollback, combat rejection, macro replacement/capacity, action-bar restoration, missing actions, safe addon globals, preserved table references, recovery snapshots, profile limits, and GUI construction/callbacks. The mocked renderer cannot verify actual layout, font clipping, client taint, or protected API behavior.
 
 `tests/test_powershell.ps1` runs Windows backup/restore and registry integration tests using synthetic fixtures. It shadows the process query only inside the test so a running real game does not block fake-data tests; a separate test proves the production running-game guard rejects a WoW process. No real WTF file is read or changed.
 

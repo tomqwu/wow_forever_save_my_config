@@ -303,47 +303,76 @@ local function iconMatches(index, m)
     local _, icon = GetMacroInfo(index or 0)
     return icon == m.icon
 end
-function P.macros.restore(data, report)
-    -- Merge by scope/name; preserve unrelated macros and ambiguous duplicate names.
+-- Pair the profile's macros of one scope with the macros that exist: first the ones equal in
+-- name and text, then one of the same name to be rewritten. What is left over on the profile's
+-- side has to be created, on the client's side deleted. Several macros may share a name.
+local function pairMacros(data, scope)
     local account, character = NS.MacroLimits()
-    local a,b = api('GetNumMacros')()
-    local needed = {0,0}
-    -- Several macros in one profile can share a name (a blank name hides the text on the bar).
-    -- They are separate macros: never fold one into another, add the missing ones instead.
-    local twins = {}
-    local function key(m) return (m.character and 'c:' or 'a:')..m.name end
-    for _,m in ipairs(data) do twins[key(m)] = (twins[key(m)] or 0)+1 end
-    for _,m in ipairs(data) do
-        local index, exact, count = findMacro(m)
-        if (twins[key(m)] > 1 and not exact) or (not index and count == 0) then
-            local s = m.character and 2 or 1; needed[s] = needed[s]+1
-        end
+    local base, limit = scope == 1 and 0 or account, scope == 1 and account or character
+    local wanted, have = {}, {}
+    for _,m in ipairs(data) do if (m.character and 2 or 1) == scope then wanted[#wanted+1] = {macro = m} end end
+    for i = 1,limit do
+        local name, _, body = GetMacroInfo(base+i)
+        if name then have[#have+1] = {index = base+i, name = name, body = body or ''} end
     end
-    assert(a+needed[1] <= account and b+needed[2] <= character, L.ERR_MACRO_SLOTS)
-    for _,m in ipairs(data) do
-        local index, exact, count = findMacro(m)
-        local dynamic = NS.DynamicMacro(m.body)
-        if twins[key(m)] > 1 and not exact then index, count = nil, 0 end
-        if not (exact and iconMatches(index, m)) then
-            if index then
-                -- nil arguments keep the current value, exactly as Blizzard's macro window does.
-                local icon = (not dynamic and not iconMatches(index, m)) and m.icon or nil
-                assert(api('EditMacro')(index, nil, icon, not exact and m.body or nil), T('ERR_MACRO_UPDATE',m.name))
-            elseif count == 0 then
-                assert(api('CreateMacro')(m.name, dynamic and DYNAMIC_ICON or m.icon, m.body, m.character), T('ERR_MACRO_CREATE',m.name))
-            else report[#report+1] = T('MACRO_AMBIGUOUS',m.name) end
-            if index or count == 0 then
-                local savedIndex, verified = findMacro(m)
-                assert(verified and iconMatches(savedIndex, m), T('ERR_MACRO_EXACT',m.name))
+    for pass = 1,2 do
+        for _,w in ipairs(wanted) do
+            if not w.have then
+                for _,h in ipairs(have) do
+                    if not h.wanted and h.name == w.macro.name and (pass == 2 or h.body == w.macro.body) then
+                        h.wanted, w.have, h.rewrite = w, h, pass == 2; break
+                    end
+                end
             end
         end
     end
+    return wanted, have, limit
+end
+function P.macros.restore(data, report)
+    -- The macro list becomes the profile's: matching macros stay, same-named ones are rewritten,
+    -- the rest are deleted and the missing ones created. The recovery snapshot holds every macro.
+    local removed = 0
+    for scope = 1,2 do
+        local wanted, have, limit = pairMacros(data, scope)
+        assert(#wanted <= limit, L.ERR_MACRO_SLOTS)
+        for _,h in ipairs(have) do
+            local m = h.wanted and h.wanted.macro
+            if m then
+                -- nil arguments keep the current value, exactly as Blizzard's macro window does.
+                local icon = (not NS.DynamicMacro(m.body) and not iconMatches(h.index, m)) and m.icon or nil
+                if h.rewrite or icon then
+                    assert(api('EditMacro')(h.index, nil, icon, h.rewrite and m.body or nil), T('ERR_MACRO_UPDATE',m.name))
+                end
+            end
+        end
+        -- From the highest index down: deleting a macro moves the ones after it up.
+        for i = #have,1,-1 do
+            if not have[i].wanted then api('DeleteMacro')(have[i].index); removed = removed+1 end
+        end
+        for _,w in ipairs(wanted) do
+            local m = w.macro
+            if not w.have then
+                assert(api('CreateMacro')(m.name, NS.DynamicMacro(m.body) and DYNAMIC_ICON or m.icon, m.body, m.character), T('ERR_MACRO_CREATE',m.name))
+            end
+        end
+    end
+    if removed > 0 then report[#report+1] = T('MACROS_REMOVED',removed) end
+    for _,m in ipairs(data) do
+        local index, exact = findMacro(m)
+        assert(exact and iconMatches(index, m), T('ERR_MACRO_EXACT',m.name))
+    end
 end
 function P.macros.verify(data,audit)
-    for _,macro in ipairs(data) do
-        local index,exact=findMacro(macro)
-        if not exact or not iconMatches(index, macro) then
-            issue(audit,T('VERIFY_MACRO',macro.character and L.CHARACTER or L.ACCOUNT,macro.name))
+    for scope = 1,2 do
+        local wanted, have = pairMacros(data, scope)
+        local where = scope == 2 and L.CHARACTER or L.ACCOUNT
+        for _,w in ipairs(wanted) do
+            if not w.have or w.have.rewrite or not iconMatches(w.have.index, w.macro) then
+                issue(audit,T('VERIFY_MACRO',where,w.macro.name))
+            end
+        end
+        for _,h in ipairs(have) do
+            if not h.wanted then issue(audit,T('VERIFY_MACRO_EXTRA',where,h.name)) end
         end
     end
 end

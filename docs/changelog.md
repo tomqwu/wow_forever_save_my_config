@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.0
+
+- **A macro restore now replaces the macro list.** Restoring the **Macros** section makes your account and character macros exactly the profile's: matching macros stay, same-named ones are rewritten, missing ones are created, and **macros that are not in the profile are deleted**. Until now a restore only added and updated, so macros from someone else's profile stayed behind.
+- **The preview lists every macro that would be deleted**, and such macros count as differences in the "matches your current setup" line.
+- **Undo still works.** The recovery snapshot taken before each restore holds every macro, so restoring it from **Snapshots** brings deleted macros back.
+- Account macros are shared by every character on the account, so replacing them affects your other characters too.
+- Same-named macros are handled as separate macros throughout; the "ambiguous macro name" skip is gone.
+- Tested with mocked client APIs only; not yet confirmed in the live game.
+
 ## 0.27.4
 
 - **Macro slots no clue identifies are read from the cursor.** For a macro slot that the name, spell, icon and macro text cannot identify, saving now lifts the macro off the button, reads which macro the cursor holds and puts it straight back, as dragging it off and on again would. You may hear the pick-up sound once per such slot. It is skipped when something is already on the cursor; the slot is then left out with the usual warning. If the button does not take the macro back, it is placed again by its index.

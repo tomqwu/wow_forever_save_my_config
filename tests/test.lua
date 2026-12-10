@@ -44,6 +44,7 @@ GetMacroInfo = function(index) local m = macros[index]; if m then return m.name,
 GetNumMacros = function()
     local a,b = 0,0; for index in pairs(macros) do if index <= 120 then a=a+1 else b=b+1 end end; return a,b
 end
+DeleteMacro = function(index) macros[index] = nil end
 CreateMacro = function(name,icon,body,character)
     local start,stop = character and 121 or 1,character and 150 or 120
     for i=start,stop do if not macros[i] then macros[i] = {name=name,icon=icon,body=body}; return i end end
@@ -415,14 +416,24 @@ test('unserializable addon variable is reported; unsafe recovery aborts restore'
     local captured=NS.Capture('Partial',{addons=true}); assert(not captured.data.addons.Example.variables.ExampleDB)
     throws(function() NS.Restore(p,{addons=true}) end); assert(not NS.LatestRecovery())
 end)
-test('macro merge scopes, unrelated preservation and ambiguous names',function()
+test('macro restore replaces the list: same names are rewritten, the rest deleted, recovery brings them back',function()
     reset(); local p=NS.Capture('Test',all)
     macros[1].body='/old'; macros[2]={name='Unrelated',icon=2,body='/dance'}
+    assert(NS.PreviewText(p,{macros=true}):find('Unrelated is not in the profile',1,true),'the preview names what a restore deletes')
+    local report=NS.Restore(p,{macros=true})
+    assert(macros[1].body=='/petattack' and macros[2]==nil and macros[121].name=='Local')
+    assert(report:find('Deleted 1 macro(s) that are not in the profile',1,true),report)
+    -- Two macros of one name where the profile has one: one is rewritten, the other deleted.
+    macros[3]={name='Pet',icon=1,body='/other'}; macros[1].body='/old'
     NS.Restore(p,{macros=true})
-    assert(macros[1].body=='/petattack' and macros[2].name=='Unrelated' and macros[121].name=='Local')
-    macros[3]={name='Pet',icon=1,body='/other'};macros[1].body='/old'
-    local report={}; NS.Providers.macros.restore(p.data.macros,report)
-    assert(#report==1 and macros[1].body=='/old')
+    local pets=0; for _,m in pairs(macros) do if m.name=='Pet' then pets=pets+1; assert(m.body=='/petattack') end end
+    assert(pets==1 and NS.Preview(p,{macros=true}).count==0)
+    -- The recovery snapshot holds every macro, so undoing a restore brings a deleted one back.
+    macros[2]={name='Unrelated',icon=2,body='/dance'}
+    NS.Restore(p,{macros=true}); assert(macros[2]==nil)
+    NS.Restore(NS.LatestRecovery(),{macros=true})
+    local back; for _,m in pairs(macros) do if m.name=='Unrelated' and m.body=='/dance' then back=true end end
+    assert(back,'the deleted macro is restored from the snapshot')
 end)
 test('macro icon changes restore even when the body matches',function()
     reset(); local p=NS.Capture('Test',all); macros[1].icon=999
@@ -430,9 +441,14 @@ test('macro icon changes restore even when the body matches',function()
 end)
 test('macro capacity is checked before changes',function()
     reset(); local p=NS.Capture('Test',all)
+    -- A full macro list is no obstacle: it is replaced by the profile's.
     for i=1,120 do macros[i]={name='M'..i,icon=1,body='/say old'} end
-    local old=copy(macros); local report=NS.Restore(p,{macros=true})
-    equal(old,macros); assert(report:find('Not enough free macro slots',1,true))
+    NS.Restore(p,{macros=true})
+    local account=GetNumMacros(); assert(account==1 and macros[1].name=='Pet' and NS.Preview(p,{macros=true}).count==0)
+    -- A profile with more macros than this client allows changes nothing.
+    macros[2]={name='Keep',icon=1,body='/say'}; local old=copy(macros)
+    constants.MAX_ACCOUNT_MACROS=0; local report=NS.Restore(p,{macros=true}); constants.MAX_ACCOUNT_MACROS=120
+    equal(old,macros); assert(report:find('Not enough free macro slots',1,true),report)
 end)
 test('a slot with an unusable spell, item or macro is noted instead of failing the save',function()
     reset(); actions[5]={kind='spell',id=0}; actions[6]={kind='item'}; actions[7]={kind='spell',id='Fireball'}
@@ -633,7 +649,7 @@ test('a failed section rolls back every section already changed',function()
     local set=SetCVar; SetCVar=nil
     local report=NS.Restore(p,{macros=true,bindings=true,cvars=true}); SetCVar=set
     assert(report:find('FAILED Game, camera & sound',1,true))
-    assert(report:find('Macros (merge / update) rolled back',1,true) and report:find('Keybindings (both sets) rolled back',1,true))
+    assert(report:find('Macros (replace all) rolled back',1,true) and report:find('Keybindings (both sets) rolled back',1,true))
     equal(sets,oldSets); assert(macros[1].body==oldMacro and report:find('validation skipped',1,true))
 end)
 test('direct key bindings are captured and only cleared by profiles that captured them',function()

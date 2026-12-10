@@ -9,7 +9,7 @@ Click the draggable minimap icon, pick it from the addon menu, or type **`/fconf
 ## Your settings, in one place
 
 - **Keybindings:** save both account and current-character binding sets, including direct spell/macro bindings and gamepad-mode keys.
-- **Macros:** preserve account and character macros, including their text and icons. Restore merges by name and scope while keeping unrelated macros.
+- **Macros:** preserve account and character macros, including their text and icons. Restore replaces the macro list with the saved one; the preview lists every macro that would be deleted, and the recovery snapshot brings them back..
 - **Action bars:** every slot type across 156 slots, including bars 6 to 8: spells, items, macros, mounts, companion pets, flyouts, equipment sets and empty slots. Also the pet action bar and which extra bars are shown.
 - **Addon settings:** the saved variables of loaded, registered addons, with a checklist to choose which addons are included. Large price, history and bag caches stay out unless you opt in.
 - **Game options:** 273 settings from Forever's Settings menu: interface, nameplates, combat text, raid frames, camera, mouse, accessibility and sound. Graphics, sound devices and other computer-specific options are left alone on purpose.
